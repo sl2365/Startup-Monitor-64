@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import ctypes
 import hashlib
 import io
 import os
@@ -181,47 +182,100 @@ def scan_registry(tokens: Dict[str, str]) -> Dict[str, str]:
     return results
 
 
+class TaskScanError(RuntimeError):
+    """The task query did not produce a usable snapshot."""
+
+
+def _decode_task_output(data: bytes) -> str:
+    # schtasks is a native Windows CLI, not necessarily a UTF-8 producer.
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data.decode("utf-8-sig")
+    # Some redirected native output is UTF-16 without a BOM.
+    if len(data) >= 4 and data[1:4:2] == b"\x00\x00":
+        return data.decode("utf-16-le")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        # A hidden Windows console uses the system OEM code page.
+        if os.name == "nt":
+            code_page = ctypes.windll.kernel32.GetOEMCP()
+            return data.decode(f"cp{code_page}")
+        raise
+
+
+def _parse_task_csv(text: str) -> Dict[str, str]:
+    reader = csv.reader(io.StringIO(text, newline=""))
+    header = next((row for row in reader if any(field.strip() for field in row)), None)
+    if header is None:
+        raise TaskScanError("schtasks returned no CSV header or task data.")
+
+    names = [field.strip().casefold() for field in header]
+    name_index = next((names.index(name) for name in ("taskname", "task name") if name in names), None)
+    command_index = next((names.index(name) for name in ("task to run", "actions", "action") if name in names), None)
+
+    if name_index is None or command_index is None:
+        # The standard verbose CSV layout on Windows 10/11 has 28 fields:
+        # HostName, TaskName, ..., Author, Task To Run, Start In, ... .
+        # Translated column labels retain these positions. Refuse unknown
+        # layouts rather than guess which field identifies a task.
+        if len(header) != 28 or len(set(names)) != 28 or not all(names):
+            raise TaskScanError(
+                f"Unrecognised schtasks CSV layout ({len(header)} columns)."
+            )
+        name_index = 1
+        command_index = 8
+
+    results: Dict[str, str] = {}
+    for row in reader:
+        if not any(field.strip() for field in row):
+            continue
+        if [field.strip().casefold() for field in row] == names:
+            continue
+        if len(row) < len(header):
+            raise TaskScanError("Incomplete row in schtasks CSV output.")
+        task_name = row[name_index].strip()
+        task_command = row[command_index].strip()
+        # A full registered task path starts with a backslash. In particular,
+        # do not mistake a localised error/message for a deletable task name.
+        if not task_name.startswith("\\") or task_name.endswith("\\") or "\ufffd" in task_name or "\x00" in task_name:
+            raise TaskScanError("Invalid task path in schtasks CSV output.")
+        # Preserve the previous name/command fingerprint inputs. Extra CSV
+        # fields are ignored, as before (DictReader used to put them at None).
+        results[task_name] = task_command
+    return results
+
+
 def scan_tasks() -> Dict[str, str]:
     command = ["schtasks", "/query", "/fo", "CSV", "/v"]
     try:
         completed = subprocess.run(
             command,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             timeout=120,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    if completed.returncode != 0 or not completed.stdout.strip():
-        return {}
+    except subprocess.TimeoutExpired as exc:
+        raise TaskScanError("schtasks timed out after 120 seconds.") from exc
+    except OSError as exc:
+        raise TaskScanError(f"Could not start schtasks: {exc}") from exc
 
-    reader = csv.DictReader(io.StringIO(completed.stdout))
-    results: Dict[str, str] = {}
-    for row in reader:
-        task_name = _first_value(row, "TaskName", "Task Name")
-        task_command = _first_value(row, "Task To Run", "Actions", "Action")
-        if task_name and task_command:
-            results[task_name] = task_command
-    return results
+    if completed.returncode != 0:
+        try:
+            detail = _decode_task_output(completed.stderr).strip()[:400]
+        except (UnicodeError, LookupError):
+            detail = "Windows error text could not be decoded."
+        message = f"schtasks exited with code {completed.returncode}."
+        if detail:
+            message += f" {detail}"
+        raise TaskScanError(message)
 
-
-def _first_value(row: Dict[str, str], *names: str) -> str:
-    lowered = {
-        str(key).strip().lower(): (value or "").strip()
-        for key, value in row.items()
-        if key is not None
-    }
-
-    for name in names:
-        value = lowered.get(name.lower(), "")
-        if value:
-            return value
-
-    return ""
+    try:
+        return _parse_task_csv(_decode_task_output(completed.stdout))
+    except (UnicodeError, LookupError, csv.Error) as exc:
+        raise TaskScanError(f"Could not read schtasks CSV: {exc}") from exc
 
 
 def delete_registry_value(key_spec: str) -> bool:

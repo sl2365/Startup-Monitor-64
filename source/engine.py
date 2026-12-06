@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List
 
 from config_store import ConfigStore, Paths
-from scanners import delete_registry_value, delete_task, scan_folders, scan_registry, scan_tasks, stable_hash
+from scanners import TaskScanError, delete_registry_value, delete_task, scan_folders, scan_registry, scan_tasks, stable_hash
 
 
 RULE_VALUE = "*"
@@ -46,12 +46,12 @@ class MonitorEngine:
         self.base_tasks: Dict[str, str] = {}
         self.cached_tasks: Dict[str, str] = {}
         self.last_task_scan = datetime.min
+        self.task_scan_failed: bool | None = None
         self.last_log_entries: Dict[
             tuple[str, str, str, str, str],
             datetime,
         ] = {}
         self.reload_all(create_baselines=True)
-        self.initialise_logging()
 
     def reload_all(self, create_baselines: bool = False) -> None:
         with self.lock:
@@ -59,6 +59,7 @@ class MonitorEngine:
             self.folders, self.registry_tokens = self.store.load_locations()
             self.allowed, self.denied = self.store.load_allowed_denied()
             if create_baselines:
+                self.initialise_logging()
                 self.create_baselines_if_needed()
             self.base_folders, self.base_registry, self.base_tasks = self.store.load_baselines()
 
@@ -70,9 +71,15 @@ class MonitorEngine:
             registry = scan_registry(self.registry_tokens) if self.settings.get("Registry", "1") == "1" else {}
             self.store.save_startup_baseline(folders, registry)
         if self.settings.get("MonitorTasks", "1") == "1" and not self.paths.base_tasks.exists():
-            tasks = scan_tasks()
-            task_hashes = {name: stable_hash(f"{name}|{command}") for name, command in tasks.items()}
-            self.store.save_task_baseline(task_hashes)
+            tasks = self._scan_task_snapshot()
+            if tasks is None:
+                self.log(
+                    "TASK_BASELINE_ERROR", "task", "BaseTasks.ini",
+                    "No task baseline saved because enumeration failed.", "FAILED",
+                )
+            else:
+                task_hashes = {name: stable_hash(f"{name}|{command}") for name, command in tasks.items()}
+                self.store.save_task_baseline(task_hashes)
 
     def initialise_logging(self) -> None:
         if self.settings.get("ClearLogOnStart", "0") == "1":
@@ -210,6 +217,16 @@ class MonitorEngine:
     def monitor_tick(self) -> List[ReviewItem]:
         with self.lock:
             self.allowed, self.denied = self.store.load_allowed_denied()
+            # Exact fingerprints are looked up directly. Only typed rules
+            # need a linear search; collect them once per monitoring cycle.
+            allowed_rules = {
+                key: marker for key, marker in self.allowed.items()
+                if marker == RULE_VALUE
+            }
+            denied_rules = {
+                key: marker for key, marker in self.denied.items()
+                if marker == RULE_VALUE
+            }
             self._clean_cancelled()
             current_files = scan_folders(self.folders)
             current_registry = scan_registry(self.registry_tokens) if self.settings.get("Registry", "1") == "1" else {}
@@ -217,27 +234,27 @@ class MonitorEngine:
 
             items: List[ReviewItem] = []
             for key, item_hash in current_files.items():
-                self._process_item(items, key, Path(key).name, "file", key, item_hash, self.base_folders)
+                self._process_item(items, key, Path(key).name, "file", key, item_hash, self.base_folders, allowed_rules, denied_rules)
             for key, item_hash in current_registry.items():
                 display = key.rsplit("|", 1)[-1] or "(Default)"
-                self._process_item(items, key, display, "reg", key, item_hash, self.base_registry)
+                self._process_item(items, key, display, "reg", key, item_hash, self.base_registry, allowed_rules, denied_rules)
             for name, command in current_tasks.items():
                 item_hash = stable_hash(f"{name}|{command}")
-                self._process_item(items, name, name, "task", command, item_hash, self.base_tasks)
+                self._process_item(items, name, name, "task", command, item_hash, self.base_tasks, allowed_rules, denied_rules)
 
             if self.settings.get("ShowReview", "1") == "0":
                 remaining: List[ReviewItem] = []
 
                 for item in items:
                     denied_rule = self._matching_decision_rule(
-                        self.denied,
+                        denied_rules,
                         item.key,
                         item.display_name,
                         item.item_type,
                     )
 
                     allowed_rule = self._matching_decision_rule(
-                        self.allowed,
+                        allowed_rules,
                         item.key,
                         item.display_name,
                         item.item_type,
@@ -255,14 +272,34 @@ class MonitorEngine:
 
             return items
 
+    def _scan_task_snapshot(self) -> Dict[str, str] | None:
+        try:
+            tasks = scan_tasks()
+        except TaskScanError as exc:
+            self.task_scan_failed = True
+            # Never process a stale task snapshot after an unsuccessful scan.
+            self.cached_tasks = {}
+            self.log("TASK_SCAN_ERROR", "task", "schtasks", str(exc), "FAILED")
+            return None
+        else:
+            if self.task_scan_failed is not False:
+                self.log(
+                    "TASK_SCAN", "task", "schtasks",
+                    f"Enumerated {len(tasks)} scheduled task(s).", "SUCCESS",
+                )
+            self.task_scan_failed = False
+            self.cached_tasks = tasks
+            return tasks
+        finally:
+            self.last_task_scan = datetime.now()
+
     def _current_tasks(self) -> Dict[str, str]:
         if self.settings.get("MonitorTasks", "1") != "1":
             return {}
         interval = int(self.settings.get("MonitorTimeTasks", "60000"))
         elapsed_ms = (datetime.now() - self.last_task_scan).total_seconds() * 1000
-        if not self.cached_tasks or elapsed_ms >= interval:
-            self.cached_tasks = scan_tasks()
-            self.last_task_scan = datetime.now()
+        if elapsed_ms >= interval:
+            self._scan_task_snapshot()
         return dict(self.cached_tasks)
 
     @staticmethod
@@ -386,6 +423,8 @@ class MonitorEngine:
         detail: str,
         item_hash: str,
         baseline: Dict[str, str],
+        allowed_rules: Dict[str, str],
+        denied_rules: Dict[str, str],
     ) -> None:
         if key in self.cancelled:
             return
@@ -399,7 +438,7 @@ class MonitorEngine:
         )
 
         denied_rule = self._matching_decision_rule(
-            self.denied,
+            denied_rules,
             key,
             display_name,
             item_type,
@@ -505,7 +544,7 @@ class MonitorEngine:
             return
 
         allowed_rule = self._matching_decision_rule(
-            self.allowed,
+            allowed_rules,
             key,
             display_name,
             item_type,

@@ -95,14 +95,14 @@ This is intentional so an Allowed rule cannot override a more restrictive Denied
 
 Normal entries continue to work exactly as before. They contain the detected item's key together with a saved fingerprint.
 
-Rules are stored separately in the same INI section using a recognisable `[RULE ...]` key and `*` as the marker value.
+Rules are stored in the same INI section using a recognisable `RULE ... || ` key prefix and `*` as the marker value.
 
 Examples:
 
 ```ini
-[RULE FILE NAME] Dropbox.exe=*
-[RULE REG EXACT] HKLM\System\CurrentControlSet\Control\Session Manager|PendingFileRenameOperations=*
-[RULE REG PREFIX] HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce|msedge_cleanup_=*
+RULE FILE NAME || Dropbox.exe=*
+RULE REG EXACT || HKLM\System\CurrentControlSet\Control\Session Manager|PendingFileRenameOperations=*
+RULE REG PREFIX || HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce|msedge_cleanup_=*
 ```
 
 Existing Allowed.ini and Denied.ini files do not need to be converted.
@@ -110,6 +110,10 @@ Existing Allowed.ini and Denied.ini files do not need to be converted.
 ## Removing a rule
 
 Rules appear in the normal Allowed or Denied table. Tick the rule and click **Remove**, the same as any other saved entry.
+
+## Moving a rule between Allowed and Denied
+
+Use the right-click **Move to Denied** or **Move to Allowed** command to transfer a rule without changing its matching criteria. Tick multiple rules and right-click a checked row to transfer them together. Moving a rule to Allowed does not restore any Windows items previously removed. Task enable/disable commands apply only to concrete scheduled tasks, not rules.
 
 ## Recommended use
 

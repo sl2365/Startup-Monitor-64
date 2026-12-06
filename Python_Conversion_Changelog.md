@@ -236,3 +236,22 @@ This is a complete rewrite to convert from AutoIT to Python, greatly enhanced, w
 - Removed an unused scanner import.
 - Reduced repeated code while retaining the same layout and functionality.
 - Memory usage refinements
+
+## v4.176
+
+- Improved Scheduled Task enumeration on localised Windows installations, including character-encoding handling and CSV layout validation.
+- Added Scheduled Task scan diagnostics and protection against saving an empty task baseline after a failed enumeration.
+- Respected the configured task scan interval even when no tasks are returned.
+- Added Enable Task and Disable Task context-menu commands to Base Tasks and concrete scheduled-task entries in Allowed, supporting single or multiple checked tasks.
+- Added confirmation, progress, individual results and per-task success/failure logging for task state changes.
+- Kept task enable/disable separate from Allowed/Denied policy, existing triggers and baseline fingerprints.
+- Optimised Allowed/Denied rule matching by collecting rules once per monitoring cycle instead of searching the complete policy lists for every item. Exact fingerprints, rule order and Denied precedence are unchanged.
+- Updated application and Windows executable version metadata to 4.176.
+- Updated the README and corrected rule-storage examples in the rules guide. Existing INI formats are unchanged.
+
+## v4.177
+
+- Added a sortable Task state column to Base Tasks and Allowed, displaying the actual Windows enabled/disabled flag for concrete scheduled tasks.
+- Refresh task states on entering these tabs, using Refresh or completing Enable Task / Disable Task.
+- Read all task states in one on-demand background query without changing monitoring, policy, fingerprints or INI formats. Unknown or inaccessible states are displayed as Unavailable; non-task items and rules remain blank.
+- Updated application and executable version information to 4.177.

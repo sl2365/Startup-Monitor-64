@@ -3,12 +3,14 @@ from __future__ import annotations
 import configparser
 import os
 import subprocess
+import threading
+from queue import Empty, Queue
 import winreg
 from datetime import date
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from PySide6.QtCore import QEvent, QItemSelectionModel, QTimer, Qt
+from PySide6.QtCore import QEvent, QItemSelectionModel, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -31,6 +33,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QTableWidget,
@@ -63,7 +67,15 @@ from engine import (
     RULE_TASK_PREFIX,
     RULE_VALUE,
 )
+from item_information import build_item_information
 from scanners import REGISTRY_TARGETS
+from task_control import (
+    is_task_path,
+    read_task_states,
+    set_task_enabled,
+    task_action_targets,
+    task_state_label,
+)
 
 
 NUMERIC_OPTIONS = (
@@ -363,6 +375,132 @@ def _restore_table_sort_state(
         )
 
 
+class ItemInformationDialog(QDialog):
+    def __init__(
+        self,
+        title: str,
+        content: str,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+
+        self.setWindowTitle(
+            f"Startup Monitor - {title}"
+        )
+        self.resize(760, 620)
+
+        layout = QVBoxLayout(self)
+
+        heading = QLabel(title)
+        heading.setStyleSheet(
+            "font-weight: bold; font-size: 11pt;"
+        )
+        layout.addWidget(heading)
+
+        information = QPlainTextEdit()
+        information.setReadOnly(True)
+        information.setPlainText(content)
+        information.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.WidgetWidth
+        )
+        layout.addWidget(information)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(self.accept)
+        buttons.addWidget(close_button)
+
+        layout.addLayout(buttons)
+
+
+def show_item_information(
+    parent: QWidget,
+    item_type: str,
+    key: str,
+    detail: str = "",
+) -> None:
+    title, content = build_item_information(
+        item_type,
+        key,
+        detail,
+    )
+
+    dialog = ItemInformationDialog(
+        title,
+        content,
+        parent,
+    )
+    dialog.exec()
+
+
+def _read_task_states_background(results: Queue) -> None:
+    # This worker owns no Qt object or SettingsWindow reference. Closing
+    # Settings never waits for a slow Windows query or retains its widgets.
+    try:
+        results.put(read_task_states())
+    except Exception as error:
+        results.put(({}, f"Task state unavailable: {error}"))
+
+
+class _TaskStateWorker(QThread):
+    progress = Signal(int)
+
+    def __init__(self, engine: MonitorEngine, keys: List[str], enabled: bool) -> None:
+        super().__init__()
+        self.engine = engine
+        self.keys = keys
+        self.enabled = enabled
+        self.results: List[tuple[str, bool, str]] = []
+        self.log_errors: List[str] = []
+
+    def run(self) -> None:
+        event = "ENABLE_TASK" if self.enabled else "DISABLE_TASK"
+        for key in self.keys:
+            if self.isInterruptionRequested():
+                break
+            success, detail = set_task_enabled(key, self.enabled)
+            self.results.append((key, success, detail))
+            try:
+                self.engine.log(
+                    event if success else event + "_FAILED",
+                    "task",
+                    key,
+                    detail.replace(" | ", " / "),
+                    "SUCCESS" if success else "FAILED",
+                )
+            except OSError as error:
+                self.log_errors.append(f"{key}: {error}")
+            self.progress.emit(len(self.results))
+
+
+class _TaskStateProgress(QDialog):
+    def __init__(self, title: str, total: int, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        layout = QVBoxLayout(self)
+        self.label = QLabel(f"Changing scheduled tasks (0 of {total})...")
+        layout.addWidget(self.label)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, total)
+        self.bar.setValue(0)
+        layout.addWidget(self.bar)
+        self.setMinimumWidth(360)
+
+    def update_progress(self, completed: int) -> None:
+        self.bar.setValue(completed)
+        self.label.setText(
+            f"Changing scheduled tasks ({completed} of {self.bar.maximum()})..."
+        )
+
+    def reject(self) -> None:
+        # Do not dismiss the dialog while the Windows operation is running.
+        pass
+
+
 class ReviewDialog(QDialog):
     def __init__(
         self,
@@ -392,6 +530,12 @@ class ReviewDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Allow", "Name", "Type", "Status", "Path / Command"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.table.customContextMenuRequested.connect(
+            self.show_context_menu
+        )
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
 
@@ -425,7 +569,13 @@ class ReviewDialog(QDialog):
             self.table.setItem(row, 2, type_item)
 
             self.table.setItem(row, 3, QTableWidgetItem(item.status))
-            self.table.setItem(row, 4, QTableWidgetItem(item.detail))
+
+            detail_item = QTableWidgetItem(item.detail)
+            detail_item.setData(
+                Qt.ItemDataRole.UserRole,
+                item.key,
+            )
+            self.table.setItem(row, 4, detail_item)
 
         self.table.resizeColumnsToContents()
         self.table.setSortingEnabled(True)
@@ -456,6 +606,58 @@ class ReviewDialog(QDialog):
         buttons.addWidget(apply_button)
 
         layout.addLayout(buttons)
+
+    def show_context_menu(self, position) -> None:
+        clicked_index = self.table.indexAt(position)
+
+        if not clicked_index.isValid():
+            return
+
+        self.table.setCurrentCell(
+            clicked_index.row(),
+            clicked_index.column(),
+        )
+
+        detail_item = self.table.item(
+            clicked_index.row(),
+            4,
+        )
+
+        if detail_item is None:
+            return
+
+        key = detail_item.data(
+            Qt.ItemDataRole.UserRole
+        )
+
+        review_item = next(
+            (
+                item
+                for item in self.items
+                if item.key == key
+            ),
+            None,
+        )
+
+        if review_item is None:
+            return
+
+        menu = QMenu(self)
+        information_action = menu.addAction(
+            "Information..."
+        )
+
+        selected_action = menu.exec(
+            self.table.viewport().mapToGlobal(position)
+        )
+
+        if selected_action == information_action:
+            show_item_information(
+                self,
+                review_item.item_type,
+                review_item.key,
+                review_item.detail,
+            )
 
     def select_all_items(self) -> None:
         for row in range(self.table.rowCount()):
@@ -622,9 +824,15 @@ class SettingsWindow(QDialog):
         self.allowed = dict(engine.allowed)
         self.denied = dict(engine.denied)
         self.context_selected_rows: Dict[int, List[int]] = {}
+        self._task_states: Dict[str, bool] = {}
+        self._task_state_fallback = "Not checked"
+        self._task_state_error = ""
+        self._task_state_query: Optional[Queue] = None
+        self._task_state_refresh_pending = False
 
         main_layout = QVBoxLayout(self)
         tabs = QTabWidget()
+        self._settings_tabs = tabs
         main_layout.addWidget(tabs)
 
         self._build_options(tabs)
@@ -635,6 +843,11 @@ class SettingsWindow(QDialog):
         self._build_base_tasks_tab(tabs)
         self._build_log_tab(tabs)
         self._build_about_tab(tabs)
+
+        self._task_state_timer = QTimer(self)
+        self._task_state_timer.setInterval(200)
+        self._task_state_timer.timeout.connect(self._poll_task_states)
+        tabs.currentChanged.connect(self._task_state_tab_changed)
 
         self.log_file_signature = (
             self._log_file_signature()
@@ -950,6 +1163,21 @@ class SettingsWindow(QDialog):
     def _sync_action_checkboxes_from_selection(
         table: QTableWidget,
     ) -> None:
+        clicked_row = table.currentRow()
+
+        if clicked_row >= 0:
+            clicked_select_item = table.item(
+                clicked_row,
+                0,
+            )
+
+            if (
+                clicked_select_item is not None
+                and clicked_select_item.checkState()
+                == Qt.CheckState.Checked
+            ):
+                return
+
         selected_rows = {
             index.row()
             for index in table.selectionModel().selectedRows()
@@ -1771,6 +1999,7 @@ class SettingsWindow(QDialog):
             self.show_allowed_context_menu,
         )
 
+        self._add_task_state_column(self.allowed_table, 3, 3)
         self._populate_allowed_table()
         self.allowed_table.setSortingEnabled(True)
         self.pending_allowed_removals: List[str] = []
@@ -1887,6 +2116,7 @@ class SettingsWindow(QDialog):
             self.allowed_table,
             self.allowed,
         )
+        self._update_task_state_table(self.allowed_table, 2, 3)
 
     def _request_decision_removal(
         self,
@@ -2010,6 +2240,103 @@ class SettingsWindow(QDialog):
         self.allowed.clear()
         self.allowed.update(loaded_allowed)
         self._populate_allowed_table()
+        self._request_task_state_refresh(force=True)
+
+    def move_allowed_to_denied(self) -> None:
+        clicked_row = self.allowed_table.currentRow()
+
+        if clicked_row < 0:
+            return
+
+        clicked_select_item = self.allowed_table.item(
+            clicked_row,
+            0,
+        )
+
+        clicked_is_checked = (
+            clicked_select_item is not None
+            and clicked_select_item.checkState()
+            == Qt.CheckState.Checked
+        )
+
+        if clicked_is_checked:
+            keys = self._checked_allowed_keys()
+        else:
+            key_item = self.allowed_table.item(
+                clicked_row,
+                3,
+            )
+
+            if key_item is None:
+                return
+
+            keys = [key_item.text()]
+
+        items = [
+            (key, self.allowed[key])
+            for key in keys
+            if key in self.allowed
+        ]
+
+        if not items:
+            return
+
+        if len(items) == 1:
+            message = (
+                "Move this Allowed item to Denied?\n\n"
+                f"{items[0][0]}\n\n"
+                "It will no longer be treated as Allowed.\n\n"
+                "If it is detected again, Startup Monitor may "
+                "remove it according to your Denied and Review "
+                "settings. The current Windows item will not be "
+                "removed by this action."
+            )
+        else:
+            message = (
+                f"Move these {len(items)} Allowed items to "
+                "Denied?\n\n"
+                "They will no longer be treated as Allowed.\n\n"
+                "If they are detected again, Startup Monitor may "
+                "remove them according to your Denied and Review "
+                "settings. Current Windows items will not be "
+                "removed by this action."
+            )
+
+        selected_button = QMessageBox.question(
+            self,
+            "Move to Denied",
+            message,
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if selected_button != QMessageBox.StandardButton.Yes:
+            return
+
+        for key, item_hash in items:
+            self.denied[key] = item_hash
+            self.allowed.pop(key, None)
+
+        self.store.save_allowed_denied(
+            self.allowed,
+            self.denied,
+        )
+        self.engine.reload_all(
+            create_baselines=False
+        )
+        self.engine.log(
+            "SETTINGS",
+            "gui",
+            "allowed_move_to_denied",
+            f"{len(items)} item(s) moved to Denied",
+            "SUCCESS",
+        )
+
+        self.cancel_remove_allowed()
+        self.cancel_remove_denied()
+        self._populate_allowed_table()
+        self._populate_denied_table()
 
     def _copy_table_value(
         self,
@@ -2044,6 +2371,63 @@ class SettingsWindow(QDialog):
             self.allowed_table,
             3,
             "Select an Allowed item first.",
+        )
+
+    def _show_table_item_information(
+        self,
+        table: QTableWidget,
+        type_column: int,
+        key_column: int,
+    ) -> None:
+        row = table.currentRow()
+
+        if row < 0:
+            return
+
+        type_item = table.item(
+            row,
+            type_column,
+        )
+        key_item = table.item(
+            row,
+            key_column,
+        )
+
+        if type_item is None or key_item is None:
+            return
+
+        show_item_information(
+            self,
+            type_item.text(),
+            key_item.text(),
+        )
+
+    def show_allowed_information(self) -> None:
+        self._show_table_item_information(
+            self.allowed_table,
+            2,
+            3,
+        )
+
+    def show_denied_information(self) -> None:
+        self._show_table_item_information(
+            self.denied_table,
+            2,
+            3,
+        )
+
+    def show_base_startup_information(self) -> None:
+        self._show_table_item_information(
+            self.base_startup_table,
+            3,
+            4,
+        )
+
+    def show_base_task_information(self) -> None:
+        self._show_table_item_information(
+            self.base_tasks_table,
+            3,
+            4,
         )
 
     def _open_file_location(
@@ -2219,6 +2603,210 @@ class SettingsWindow(QDialog):
 
         self._open_task_scheduler()
 
+    @staticmethod
+    def _add_task_state_column(
+        table: QTableWidget,
+        path_column: int,
+        visual_index: int,
+    ) -> None:
+        # Append logically so all existing path, fingerprint and action
+        # indices remain unchanged. Place the column visually beside Type.
+        column = table.columnCount()
+        header = table.horizontalHeader()
+        header.setStretchLastSection(False)
+        table.setColumnCount(column + 1)
+        table.setHorizontalHeaderItem(column, QTableWidgetItem("Task state"))
+        header.moveSection(header.visualIndex(column), visual_index)
+        table.setColumnWidth(column, 105)
+        table.setColumnWidth(path_column, max(180, table.columnWidth(path_column) - 105))
+        header.setStretchLastSection(True)
+
+    def _update_task_state_table(
+        self,
+        table: QTableWidget,
+        type_column: int,
+        path_column: int,
+    ) -> None:
+        sorting_state = _capture_table_sort_state(table)
+        table.setSortingEnabled(False)
+        try:
+            column = table.columnCount() - 1
+            for row in range(table.rowCount()):
+                type_item = table.item(row, type_column)
+                path_item = table.item(row, path_column)
+                state = ""
+                if type_item is not None and type_item.text() == "Task" and path_item is not None:
+                    state = task_state_label(path_item.text(), self._task_states, self._task_state_fallback)
+                item = table.item(row, column)
+                if item is None:
+                    item = QTableWidgetItem()
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    table.setItem(row, column, item)
+                item.setText(state)
+                if state == "Enabled":
+                    item.setForeground(item_type_colour("Task", table.palette()))
+                elif state == "Disabled":
+                    is_dark = table.palette().color(QPalette.ColorRole.Window).lightness() < 128
+                    item.setForeground(QColor("#FFB86C" if is_dark else "#A85A00"))
+                else:
+                    item.setForeground(table.palette().color(QPalette.ColorRole.Text))
+                if state == "Unavailable":
+                    item.setToolTip(self._task_state_error or "No enabled-state information returned by Windows. The task may have been removed or be inaccessible.")
+                elif state == "Not checked":
+                    item.setToolTip("Open this tab or select Refresh to read the current Windows task state.")
+                elif state == "Checking...":
+                    item.setToolTip("Reading task state from Windows.")
+                else:
+                    item.setToolTip("")
+        finally:
+            _restore_table_sort_state(table, *sorting_state)
+
+    def _update_task_state_tables(self) -> None:
+        self._update_task_state_table(self.allowed_table, 2, 3)
+        self._update_task_state_table(self.base_tasks_table, 3, 4)
+
+    def _task_state_tab_changed(self, index: int) -> None:
+        name = self._settings_tabs.tabText(index)
+        if name == "Base Tasks" and self.base_tasks_table.rowCount():
+            self._request_task_state_refresh()
+        elif name == "Allowed" and any(is_task_path(key) for key in self.allowed):
+            self._request_task_state_refresh()
+
+    def _request_task_state_refresh(self, force: bool = False) -> None:
+        if self._task_state_query is not None:
+            if force:
+                self._task_state_refresh_pending = True
+            return
+        if not self.base_tasks_table.rowCount() and not any(is_task_path(key) for key in self.allowed):
+            return
+        self._task_states = {}
+        self._task_state_fallback = "Checking..."
+        self._task_state_error = ""
+        self._update_task_state_tables()
+        results = Queue(maxsize=1)
+        self._task_state_query = results
+        try:
+            threading.Thread(target=_read_task_states_background, args=(results,), daemon=True).start()
+        except RuntimeError as error:
+            results.put(({}, f"Could not start task state query: {error}"))
+        self._task_state_timer.start()
+
+    def _poll_task_states(self) -> None:
+        if self._task_state_query is None:
+            self._task_state_timer.stop()
+            return
+        try:
+            states, error = self._task_state_query.get_nowait()
+        except Empty:
+            return
+        self._task_state_timer.stop()
+        self._task_state_query = None
+        if self._task_state_refresh_pending:
+            # Discard a snapshot that could predate an enable/disable action.
+            self._task_state_refresh_pending = False
+            self._request_task_state_refresh()
+            return
+        self._task_states = states
+        self._task_state_fallback = "Unavailable"
+        self._task_state_error = error
+        self._update_task_state_tables()
+
+    def _task_state_targets(
+        self,
+        table: QTableWidget,
+        clicked_row: int,
+        type_column: int,
+        key_column: int,
+    ) -> tuple[List[str], int]:
+        rows = []
+        for row in range(table.rowCount()):
+            type_item = table.item(row, type_column)
+            key_item = table.item(row, key_column)
+            select_item = table.item(row, 0)
+            rows.append((
+                type_item.text() if type_item is not None else "",
+                key_item.text() if key_item is not None else "",
+                select_item is not None
+                and select_item.checkState() == Qt.CheckState.Checked,
+            ))
+        return task_action_targets(rows, clicked_row)
+
+    def _change_task_state(
+        self,
+        keys: List[str],
+        ignored: int,
+        enabled: bool,
+    ) -> None:
+        if not keys:
+            return
+
+        action = "Enable" if enabled else "Disable"
+        subject = "this scheduled task" if len(keys) == 1 else f"these {len(keys)} scheduled tasks"
+        message = f"{action} {subject}?\n\n"
+        if len(keys) == 1:
+            message += keys[0] + "\n\n"
+        if enabled:
+            message += "The task(s) will be enabled in Windows Task Scheduler. They may run according to their existing triggers."
+        else:
+            message += "The task(s) will remain registered but cannot start while disabled. An already running task is not stopped. Disabling Windows or application maintenance tasks may affect system or application functionality."
+        message += "\n\nAllowed/Denied policy and baseline entries are not changed. Denied rules still apply."
+        if ignored:
+            message += f"\n\n{ignored} checked non-task or rule item(s) will be ignored."
+
+        confirmation = QMessageBox(self)
+        confirmation.setWindowTitle(f"{action} Task")
+        confirmation.setIcon(QMessageBox.Icon.Question)
+        confirmation.setTextFormat(Qt.TextFormat.PlainText)
+        confirmation.setText(message)
+        confirmation.setDetailedText("\n".join(keys))
+        confirmation.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        confirmation.setDefaultButton(QMessageBox.StandardButton.No)
+        if confirmation.exec() != QMessageBox.StandardButton.Yes:
+            return
+
+        # Run the native calls sequentially off the GUI thread. No table or
+        # policy changes are made, and the worker must finish before disposal.
+        progress = _TaskStateProgress(f"{action} Task", len(keys), self)
+        worker = _TaskStateWorker(self.engine, keys, enabled)
+        worker.progress.connect(progress.update_progress)
+        worker.finished.connect(progress.accept)
+        worker.start()
+        try:
+            progress.exec()
+        finally:
+            worker.requestInterruption()
+            worker.wait()
+
+        self._request_task_state_refresh(force=True)
+        succeeded = sum(success for _, success, _ in worker.results)
+        failed = len(worker.results) - succeeded
+        not_attempted = len(keys) - len(worker.results)
+        summary = f"Succeeded: {succeeded}\nFailed: {failed}"
+        if not_attempted:
+            summary += f"\nNot attempted: {not_attempted}"
+        if worker.log_errors:
+            summary += "\n\nSome results could not be written to the log."
+        details = [
+            f"{'SUCCESS' if success else 'FAILED'}: {key}\n{detail}"
+            for key, success, detail in worker.results
+        ]
+        if worker.log_errors:
+            details.append("Log errors:\n" + "\n".join(worker.log_errors))
+        result = QMessageBox(self)
+        result.setWindowTitle(f"{action} Task - Results")
+        result.setTextFormat(Qt.TextFormat.PlainText)
+        result.setIcon(
+            QMessageBox.Icon.Warning
+            if failed or not_attempted or worker.log_errors
+            else QMessageBox.Icon.Information
+        )
+        result.setText(summary)
+        result.setDetailedText("\n\n".join(details))
+        result.setStandardButtons(QMessageBox.StandardButton.Ok)
+        result.exec()
+
     def _show_standard_action_context_menu(
         self,
         table: QTableWidget,
@@ -2235,6 +2823,13 @@ class SettingsWindow(QDialog):
         move_to_denied_callback: Optional[
             Callable[[], None]
         ] = None,
+        move_to_allowed_callback: Optional[
+            Callable[[], None]
+        ] = None,
+        information_callback: Optional[
+            Callable[[], None]
+        ] = None,
+        task_columns: Optional[tuple[int, int]] = None,
     ) -> None:
         clicked_index = table.indexAt(position)
 
@@ -2260,19 +2855,51 @@ class SettingsWindow(QDialog):
         remove_action = menu.addAction("Remove")
 
         move_to_denied_action = None
+        move_to_allowed_action = None
 
         if move_to_denied_callback is not None:
             move_to_denied_action = menu.addAction(
                 "Move to Denied"
             )
 
+        if move_to_allowed_callback is not None:
+            move_to_allowed_action = menu.addAction(
+                "Move to Allowed"
+            )
+
+        enable_task_action = None
+        disable_task_action = None
+        task_keys: List[str] = []
+        ignored_task_items = 0
+
+        if task_columns is not None and clicked_index.isValid():
+            task_keys, ignored_task_items = self._task_state_targets(
+                table, clicked_index.row(), *task_columns
+            )
+            if task_keys:
+                menu.addSeparator()
+                enable_task_action = menu.addAction("Enable Task")
+                disable_task_action = menu.addAction("Disable Task")
+                menu.addSeparator()
+
         refresh_action = menu.addAction("Refresh")
         copy_action = menu.addAction("Copy Path")
 
+        information_action = None
         go_to_action = None
 
-        if go_to_callback is not None:
+        if (
+            information_callback is not None
+            or go_to_callback is not None
+        ):
             menu.addSeparator()
+
+        if information_callback is not None:
+            information_action = menu.addAction(
+                "Information..."
+            )
+
+        if go_to_callback is not None:
             go_to_action = menu.addAction("Go to...")
 
         remove_action.setEnabled(clicked_index.isValid())
@@ -2280,6 +2907,16 @@ class SettingsWindow(QDialog):
 
         if move_to_denied_action is not None:
             move_to_denied_action.setEnabled(
+                clicked_index.isValid()
+            )
+
+        if move_to_allowed_action is not None:
+            move_to_allowed_action.setEnabled(
+                clicked_index.isValid()
+            )
+
+        if information_action is not None:
+            information_action.setEnabled(
                 clicked_index.isValid()
             )
 
@@ -2304,11 +2941,29 @@ class SettingsWindow(QDialog):
         ):
             move_to_denied_callback()
 
+        elif (
+            move_to_allowed_action is not None
+            and selected_action == move_to_allowed_action
+        ):
+            move_to_allowed_callback()
+
+        elif enable_task_action is not None and selected_action == enable_task_action:
+            self._change_task_state(task_keys, ignored_task_items, True)
+
+        elif disable_task_action is not None and selected_action == disable_task_action:
+            self._change_task_state(task_keys, ignored_task_items, False)
+
         elif selected_action == refresh_action:
             refresh_callback()
 
         elif selected_action == copy_action:
             copy_callback()
+
+        elif (
+            information_action is not None
+            and selected_action == information_action
+        ):
+            information_callback()
 
         elif (
             go_to_action is not None
@@ -2324,6 +2979,13 @@ class SettingsWindow(QDialog):
             self.refresh_allowed,
             self.copy_allowed_path,
             go_to_callback=self.go_to_allowed_item,
+            move_to_denied_callback=(
+                self.move_allowed_to_denied
+            ),
+            information_callback=(
+                self.show_allowed_information
+            ),
+            task_columns=(2, 3),
         )
 
     def add_denied_rule(self) -> None:
@@ -2407,6 +3069,101 @@ class SettingsWindow(QDialog):
         self.denied.update(loaded_denied)
         self._populate_denied_table()
 
+    def move_denied_to_allowed(self) -> None:
+        clicked_row = self.denied_table.currentRow()
+
+        if clicked_row < 0:
+            return
+
+        clicked_select_item = self.denied_table.item(
+            clicked_row,
+            0,
+        )
+
+        clicked_is_checked = (
+            clicked_select_item is not None
+            and clicked_select_item.checkState()
+            == Qt.CheckState.Checked
+        )
+
+        if clicked_is_checked:
+            keys = self._checked_denied_keys()
+        else:
+            key_item = self.denied_table.item(
+                clicked_row,
+                3,
+            )
+
+            if key_item is None:
+                return
+
+            keys = [key_item.text()]
+
+        items = [
+            (key, self.denied[key])
+            for key in keys
+            if key in self.denied
+        ]
+
+        if not items:
+            return
+
+        if len(items) == 1:
+            message = (
+                "Move this Denied item to Allowed?\n\n"
+                f"{items[0][0]}\n\n"
+                "It will be removed from Denied and allowed if "
+                "it is detected again.\n\n"
+                "If Startup Monitor previously removed the "
+                "Windows item, this action will not restore it."
+            )
+        else:
+            message = (
+                f"Move these {len(items)} Denied items to "
+                "Allowed?\n\n"
+                "They will be removed from Denied and allowed if "
+                "they are detected again.\n\n"
+                "If Startup Monitor previously removed any of "
+                "the Windows items, this action will not restore "
+                "them."
+            )
+
+        selected_button = QMessageBox.question(
+            self,
+            "Move to Allowed",
+            message,
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if selected_button != QMessageBox.StandardButton.Yes:
+            return
+
+        for key, item_hash in items:
+            self.allowed[key] = item_hash
+            self.denied.pop(key, None)
+
+        self.store.save_allowed_denied(
+            self.allowed,
+            self.denied,
+        )
+        self.engine.reload_all(
+            create_baselines=False
+        )
+        self.engine.log(
+            "SETTINGS",
+            "gui",
+            "denied_move_to_allowed",
+            f"{len(items)} item(s) moved to Allowed",
+            "SUCCESS",
+        )
+
+        self.cancel_remove_allowed()
+        self.cancel_remove_denied()
+        self._populate_allowed_table()
+        self._populate_denied_table()
+
     def copy_denied_path(self) -> None:
         self._copy_table_value(
             self.denied_table,
@@ -2421,6 +3178,12 @@ class SettingsWindow(QDialog):
             self.remove_checked_denied,
             self.refresh_denied,
             self.copy_denied_path,
+            move_to_allowed_callback=(
+                self.move_denied_to_allowed
+            ),
+            information_callback=(
+                self.show_denied_information
+            ),
         )
 
     def refresh_decision_lists(self) -> None:
@@ -2973,6 +3736,9 @@ class SettingsWindow(QDialog):
             move_to_denied_callback=(
                 self.move_base_startup_to_denied
             ),
+            information_callback=(
+                self.show_base_startup_information
+            ),
         )
 
     def _build_base_tasks_tab(
@@ -2989,6 +3755,7 @@ class SettingsWindow(QDialog):
             )
         )
 
+        self._add_task_state_column(self.base_tasks_table, 4, 4)
         layout.addWidget(self.base_tasks_table)
         self._populate_base_tasks_table()
         self.base_tasks_table.setSortingEnabled(True)
@@ -3055,6 +3822,7 @@ class SettingsWindow(QDialog):
             sort_column,
             sort_order,
         )
+        self._update_task_state_table(self.base_tasks_table, 3, 4)
 
     def _checked_base_task_keys(self) -> List[str]:
         return self._checked_column_values(
@@ -3148,6 +3916,7 @@ class SettingsWindow(QDialog):
             self.base_tasks_information
         )
         self._populate_base_tasks_table()
+        self._request_task_state_refresh(force=True)
 
     def copy_base_task_path(self) -> None:
         self._copy_table_value(
@@ -3302,6 +4071,10 @@ class SettingsWindow(QDialog):
             move_to_denied_callback=(
                 self.move_base_tasks_to_denied
             ),
+            information_callback=(
+                self.show_base_task_information
+            ),
+            task_columns=(3, 4),
         )
 
     def _build_log_tab(self, tabs: QTabWidget) -> None:

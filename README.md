@@ -24,8 +24,14 @@ For a quicker response, please post bug reports and FR's on the [PortableFreewar
 - **Monitors**:
   - User-specified startup folders (e.g. Startup menus).
   - Scheduled tasks (Windows Task Scheduler).
-  - Registry locations (stubbed, expandable).
+  - Registry locations (configured keys and their direct values).
   - Locations can be enabled/disabled on a per-item basis.
+  - Folder and Registry scans are non-recursive.
+- **Scheduled Task management**:
+  - Enable or disable existing Windows tasks from Base Tasks or concrete task entries in Allowed.
+  - Supports single-task and multi-checkbox operations, confirmation and per-task results.
+  - Shows the Windows enabled/disabled state of concrete tasks in Base Tasks and Allowed.
+  - Task scan failures are logged instead of being treated as successful empty scans.
 - **Allows/Denies**:
   - New entries alert the user with a review GUI.
   - User can allow (approve) or deny (block/delete) new items.
@@ -65,11 +71,15 @@ All files are created in:
 
 1. **First Run**  
    - Creates the `App` folder and all required files with default values.
-   - Takes baseline snapshots of startup folders and scheduled tasks.
+   - Takes baseline snapshots of startup folders and scheduled tasks when persistent baselines are enabled. A failed task enumeration is logged and does not create a task baseline.
 
 2. **Monitoring**  
    - The app polls monitored locations at the interval set in Settings GUI: MonitorTime, default: 3000ms. The longer the time, the less resources required.
    - Finds new items, compares them to baseline and Allowed/Denied lists, reports to user.
+   - Scheduled tasks are scanned at their own interval (default: 60000 ms). Tasks do not need to run before being detected. Enable **Monitor Scheduled Tasks** in Options.
+   - SM64 uses the Windows Task Scheduler interface via `schtasks.exe`; portable use does not require installation in Program Files or running as SYSTEM. The application requests administrator permission. Its `App` folder must be writable.
+   - If scheduled tasks are missing, check `TASK_SCAN` and `TASK_SCAN_ERROR` in the Log tab. If a task baseline could not be created, look for `TASK_BASELINE_ERROR`.
+   - Do not add `C:\Windows\System32\Tasks` or Task Scheduler's internal TaskCache Registry keys as a workaround. Denying those objects directly can interfere with Windows Task Scheduler.
 
 3. **Review GUI**  
    - New or changed items open a review dialog with checkboxes:
@@ -125,7 +135,7 @@ The Settings GUI features several tabs that allow for detailed configuration and
 ### **2. Locations Tab**
 **Use Locations Tab** to tailor what areas of the system are monitored. Add, remove, or edit to suit your needs. You can use this to monitor any folder or registry key for changes, other than startup.
  
-Manage the startup locations that are monitored for changes. These locations typically include registry keys, file paths, and scheduled tasks.
+Manage the folders and Registry keys that are monitored for changes. Each folder is scanned for its direct files and each Registry key for its direct values; subfolders and subkeys are not scanned recursively. Scheduled Task monitoring is controlled separately on the Options tab. Unticking a Location stops monitoring it, not the underlying Windows startup mechanism.
 
 **How to Use:**
 
@@ -179,6 +189,9 @@ Manage the list of startup items that are explicitly allowed. Items in this list
   - **Remove:** Remove items that are no longer trusted. Select item in the list view, click "Remove". Review the confirmation at the bottom of the window and select OK/Cancel as desired.
   - **Refresh:** Refreshes list. Unlikely to be required as changes are applied immediately, but, just in case!
   - **CopyPath:** Copies the full path of selected item.
+  - **Information...:** Displays available read-only metadata about the item.
+  - **Move to Denied:** Transfers selected entries to Denied without immediately deleting live Windows items. Normal monitoring and Denied settings then apply.
+  - **Enable Task / Disable Task:** Changes the enabled state of concrete scheduled tasks; see Scheduled Task Management below.
 - **Use Case:**  
   For trusted programs you know and want to keep running at startup.
 - **Manual rule additions:**
@@ -197,6 +210,8 @@ Manage the list of startup items that are explicitly denied. Any item matching e
   - **Remove:** Remove entries if a program is no longer considered a threat. Select item in the list view, click "Remove". Review the confirmation at the bottom of the window and select OK/Cancel as desired.
   - **Refresh:** Refreshes list. Unlikely to be required as changes are applied immediately, again, just in case!
   - **CopyPath:** Copies the full path of selected item.
+  - **Information...:** Displays available read-only metadata. Previously removed objects may no longer be available.
+  - **Move to Allowed:** Transfers selected entries to Allowed, but does not restore any previously deleted Windows objects.
 - **Use Case:**  
   For known threats, unwanted software, or items you want to prevent from running at startup.
 - **Manual rule additions:**
@@ -207,9 +222,26 @@ Manage the list of startup items that are explicitly denied. Any item matching e
 ### **5. Other Tabs**
 
 Additional tabs for advanced settings, such as:
-- **Baseline:**  View and manage the persistent baseline of startup items.  
-  - **Use:** See which items were present during initial setup and adjust baseline as needed. Click to view full path and at the same time copy the full path to the clipboard.
+- **Base Startup / Base Tasks:** View and manage the persistent baselines of startup items and scheduled tasks.
+  - **Use:** See which items were present during initial setup and adjust the baselines as needed.
+  - **Move to Denied:** Transfers selected baseline entries to Denied.
+  - **Information...:** Displays available read-only information about the selected item.
+  - **Base Tasks** also provides **Enable Task** and **Disable Task**.
 - **Log:**  View logging details, such as log file path and retention. Delete existing log to start afresh. You can select and right click to copy or use keyboard shortcuts.
+
+---
+
+## Scheduled Task Management
+
+Open Settings and select **Base Tasks**, or select a concrete scheduled-task entry in **Allowed**.
+
+- To change one task, right-click its unticked row and select **Enable Task** or **Disable Task**.
+- To change multiple tasks, tick their checkboxes, then right-click any checked task and select the required command. Checked non-task entries and rules are ignored.
+- Confirm the operation. A progress window and a results dialog show the outcome, and each attempted task operation is logged as `ENABLE_TASK` or `DISABLE_TASK`.
+- The **Task state** column displays Enabled or Disabled. It reads Windows directly when entering either tab, choosing Refresh or completing an enable/disable operation. Unavailable means Windows did not return the task state; it does not mean Disabled. Non-task entries and rules have no task state.
+- Use **Information...** to inspect the available task definition and runtime state.
+
+Disabling a task leaves it registered in Windows and prevents future starts while disabled; it does not stop a task that is already running. Enabling restores its ability to run according to its existing triggers. These commands do not change task triggers, Allowed/Denied entries or baseline fingerprints. Denied rules still apply. Disabling system or application maintenance tasks can affect Windows or application functionality. Delay controls are not provided.
 
 ---
 
@@ -248,8 +280,8 @@ For further support or questions, contact me, preferably on the StartupMonitor f
 
 1. Requires [python-3.10.9-embed-amd64](https://www.python.org/downloads/windows/).
 2. Extract Source files and open `build_SM64.bat`.
-3. Change this line to show the relative or absolute path to the folder containg python.exe:
-   `set "PYTHON_DIR=%TOOLS_DIR%\python\_x.x.x"`
+3. The build script defaults to the versioned portable Python folder `_Tools\Python\_3.10.9` beside the project folder. If necessary, change this line to point to the folder containing `python.exe`:
+   `set "PYTHON_DIR=%TOOLS_DIR%\python\_3.10.9"`
 4. Run `build_SM64.bat` to create the exe.
 
 ---
