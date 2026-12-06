@@ -1,293 +1,140 @@
-# Startup Monitor 64
+# Expanse
 
 <div align="center">
 
-[![Release](https://img.shields.io/github/v/release/sl2365/Startup-Monitor-64?style=for-the-badge-square&color=orange)](https://github.com/sl2365/Startup-Monitor-64/releases/latest/download/StartupMonitor64.rar)
-[![Release Date](https://img.shields.io/github/release-date/sl2365/Startup-Monitor-64?style=for-the-badge-square&color=yellow)](https://github.com/sl2365/Startup-Monitor-64/releases)
-[![Latest Asset Downloads](https://img.shields.io/github/downloads/sl2365/Startup-Monitor-64/latest/StartupMonitor64.rar?style=for-the-badge-square&label=downloads-latest&displayAssetName=false&color=blue)](https://github.com/sl2365/Startup-Monitor-64/releases/latest)
-[![Total Downloads](https://img.shields.io/github/downloads/sl2365/Startup-Monitor-64/total?style=for-the-badge-square&label=downloads-total&color=blue)](https://github.com/sl2365/Startup-Monitor-64/releases)
+[![Release](https://img.shields.io/github/v/release/sl2365/Expanse?style=for-the-badge-square&logo=github&logoColor=white&color=orange)](https://github.com/sl2365/Expanse/releases/latest/download/Expanse.rar)
+[![Release Date](https://img.shields.io/github/release-date/sl2365/Expanse?style=for-the-badge-square&logo=github&logoColor=white&color=yellow)](https://github.com/sl2365/Expanse/releases)
+[![Latest Asset Downloads](https://img.shields.io/github/downloads/sl2365/Expanse/latest/Expanse.rar?style=for-the-badge-square&logo=github&logoColor=white&label=downloads-latest&displayAssetName=false&color=blue)](https://github.com/sl2365/Expanse/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/sl2365/Expanse/total?style=for-the-badge-square&logo=github&logoColor=white&label=downloads-total&color=blue)](https://github.com/sl2365/Expanse/releases)
 
 </div>
 
-## Overview
+![Expanse](Resources/Expanse1.jpg)
 
-This Windows tray application monitors system startup locations, scheduled tasks, and registry entries for changes or new items. It alerts the user to new startup entries, lets the user approve or deny them, and provides options for logging and deletion. All configuration and log files are stored in a dedicated `App` folder within the application's directory, making it fully portable.
+![Expanse](Resources/Expanse2.jpg)
 
-The app can be used to monitor any custom location added by the user, so this could serve as an app monitor, checking for realtime changes in folders or registry locations.
+# Introduction
 
-For a quicker response, please post bug reports and FR's on the [PortableFreeware](https://www.portablefreeware.com/forums/viewtopic.php?t=26600) forum.
+**Expanse** is a Windows x64 VST3 reverb and creative convolution project by Dead Channel Audio. The Algorithmic Ambience, Chamber, Cloud, Granular, Hall, Non-Linear, Plate, Room, Shimmer, Spring and Vintage types provide stereo early reflections and a diffuse late tail, twelve common reverb controls (fourteen for refined types), a measured response display, portable preset and sequence management, and the complete 32-step parameter sequencer. Convolution supports importing mono or stereo WAV files as impulse responses. Further reverb types and expanded non-destructive IR editing are planned.
 
----
+Credits: Many thanks to Artvera for the logo.
 
-## Features
+Placeholder artwork files are supplied in `Resources`. Replace them with the final Artvera artwork, then rebuild. The four release badges and screenshot references are reserved for the future repository and artwork; they do not imply a published release.
 
-- **Monitors**:
-  - User-specified startup folders (e.g. Startup menus).
-  - Scheduled tasks (Windows Task Scheduler).
-  - Registry locations (configured keys and their direct values).
-  - Locations can be enabled/disabled on a per-item basis.
-  - Folder and Registry scans are non-recursive.
-- **Scheduled Task management**:
-  - Enable or disable existing Windows tasks from Base Tasks or concrete task entries in Allowed.
-  - Supports single-task and multi-checkbox operations, confirmation and per-task results.
-  - Shows the Windows enabled/disabled state of concrete tasks in Base Tasks and Allowed.
-  - Task scan failures are logged instead of being treated as successful empty scans.
-- **Allows/Denies**:
-  - New entries alert the user with a review GUI.
-  - User can allow (approve) or deny (block/delete) new items.
-  - Denied items are deleted after confirmation.
-  - Manual rule additions. [See warning and instructions.](Allowed_Denied_Rules.md)
-- **Persistence**:
-  - Baseline snapshot on first run (never updated except on settings reset).
-  - Tracks Allowed and Denied items separately for user decisions.
-- **Logging**:
-  - All actions are logged to `Log.ini`.
-- **Tray Menu**:
-  - Settings
-  - Open App Folder
-  - Pause Monitoring
-  - Exit
+## Requirements
 
----
-
-## Folder and File Structure
-
-All files are created in:  
-`[AppFolder]\App`
-
-| File Name           | Purpose                                                                   |
-|---------------------|---------------------------------------------------------------------------|
-| Allowed.ini         | User-allowed startup/scheduled task items                                 |
-| Denied.ini          | User-denied startup/scheduled task items                                  |
-| Log.ini             | Log of all actions (Last 30 days)                                         |
-| Settings.ini        | App settings/configuration                                                |
-| BaseStartup.ini     | Baseline snapshot of startup items at first run                           |
-| BaseTasks.ini       | Baseline snapshot of scheduled tasks at first run                         |
-| Locations.ini       | List of monitored locations (folders and registry keys)                   |
-
----
+- Windows x64
+- A 64-bit VST3 host
+- A writable VST3 folder for portable data, if supported
 
 ## Usage
 
-1. **First Run**  
-   - Creates the `App` folder and all required files with default values.
-   - Takes baseline snapshots of startup folders and scheduled tasks when persistent baselines are enabled. A failed task enumeration is logged and does not create a task baseline.
+### Interface
 
-2. **Monitoring**  
-   - The app polls monitored locations at the interval set in Settings GUI: MonitorTime, default: 3000ms. The longer the time, the less resources required.
-   - Finds new items, compares them to baseline and Allowed/Denied lists, reports to user.
-   - Scheduled tasks are scanned at their own interval (default: 60000 ms). Tasks do not need to run before being detected. Enable **Monitor Scheduled Tasks** in Options.
-   - SM64 uses the Windows Task Scheduler interface via `schtasks.exe`; portable use does not require installation in Program Files or running as SYSTEM. The application requests administrator permission. Its `App` folder must be writable.
-   - If scheduled tasks are missing, check `TASK_SCAN` and `TASK_SCAN_ERROR` in the Log tab. If a task baseline could not be created, look for `TASK_BASELINE_ERROR`.
-   - Do not add `C:\Windows\System32\Tasks` or Task Scheduler's internal TaskCache Registry keys as a workaround. Denying those objects directly can interfere with Windows Task Scheduler.
+Knob captions use compact abbreviations where necessary. The information strip shows the full parameter name and description when hovering over the heading, knob or value.
 
-3. **Review GUI**  
-   - New or changed items open a review dialog with checkboxes:
-     - **CHECKED**: Item will be added to Allowed.ini (approved)
-     - **UNCHECKED**: Item will be added to Denied.ini (blocked/deleted)
-   - Denied items are deleted on clicking Apply.
-   - Export List: This exports a full list of items shown in the Review GUI.
-   - NOTE: This window is only displayed depending on the setting: Review denied items again. see below.
+- **Logo:** click the visible logo artwork to open the compact GUI Zoom menu and choose a zoom from 75% to 300%, in 25% increments. The window can also be resized using its corner. The current zoom is saved in the DAW instance, not an effect preset. Choose Set as Default to set the zoom for new instances.
+- **ENGINE / TYPE:** With HYBRID MODE off, the ALGORITHMIC and CONVOLUTION radios choose the active engine. With HYBRID MODE on, both engines process together and the radios choose which branch to edit, without changing the audio routing. TYPE is alphabetical: Ambience (short independent comb paths and close reflections), Chamber (clustered reflections and a scattering network), Cloud (moving multi-tap diffusion loops), Granular (overlapping variable-rate and reverse grains), Hall (larger reflection pattern and dense late network), Non-Linear (retriggerable gated tail), Plate (coupled recirculating tank), Room (compact reflections), Shimmer (octave-up feedback), Spring (dispersive recirculating waveguides), and Vintage (band-limited input, modulated comb banks and cascaded diffusion for classic digital coloration). Room is the default. ENGINE and TYPE are saved and host-automatable. Switching crossfades the wet engines over 30 ms; the old tail is cleared after the transition.
+- **SPACE:** available for Room, Hall, Chamber, Plate, Ambience, Vintage and Spring in Algorithmic and on Hybrid’s Algorithmic page. Choose Bathroom (close, hard reflections), Bedroom (soft furnishings), Garage (larger reflective surfaces), Living Room (moderate absorption), Standard (general-purpose neutral Room), or Studio (more diffuse, controlled reflections). These change internal acoustic geometry and absorption rather than the visible knob settings. TIME sets the base reverberation time, with LO TIME and HI TIME scaling the feedback bands; SIZE scales the selected space. SPACE is saved and host-automatable. Hall offers Arena, Auditorium, Cathedral, Church and Concert Hall (default), with distinct geometry, absorption, reflection density, early/late balance and stereo spread: Arena is broad and sparse, Auditorium compact and absorbent, Cathedral smooth and tail-dominant, Church strongly reflective, and Concert Hall balanced. Chamber offers Cave (large, irregular reflections), Echo Chamber (default, reflective), Small Chamber (compact and absorbent), and Tunnel (bright, sparse, narrow spaced returns). Chamber spaces also vary reflection density, stereo spread and tonal absorption. Plate offers Bright (shorter, brighter tail), Classic (default), Dark (strong absorption), Metallic (compact resonant coloration), and Smooth (longer, more diffuse paths). Plate SPACE changes internal voicing rather than simulating a physical room. Ambience offers Booth (short, absorbent and narrow), Natural (balanced, default), Reflective (brighter, more defined reflections), and Wide (spacious stereo ambience). Vintage offers 1970s (dark, narrow, sparse and band-limited), 1980s (default, lush modulated), 1990s (wide, dense and tail-dominant, with additional diffusion), and Digital (bright, defined early reflections and unmodulated internal feedback). These are independent era-inspired voicings, not specific hardware emulations. Spring offers Dub (longer, spaced recurrences), Guitar (compact and dark), Single Spring (bright, narrow pickup), and Twin Spring (default, wider paired pickups). The spring profiles are independent dispersive tank designs, not physical tank measurements or named hardware emulations. Other types do not yet have spaces.
+- **TIME / SIZE / PRE-DELAY / DIFFUSION:** target tail duration, relative space size, onset delay (0–500 ms) and reflection smoothness.
+- **DENSITY / DAMP / WIDTH / EARLY/LATE:** reflection concentration, high-frequency absorption, stereo spread and early/late balance.
+- **LO CUT / HI CUT:** second-order (12 dB/octave) high-pass and low-pass filters on the algorithmic wet output only. LO CUT ranges from 20 Hz (Off) to 2000 Hz; HI CUT ranges from 1000 Hz to 20000 Hz (Off). Both default to Off, leaving the original wet output unchanged. Unlike DAMP, these shape the reflected sound without changing feedback decay. In Hybrid they affect only the algorithmic branch.
+- **MD RTE / MD DPTH (Modulation Rate / Modulation Depth):** set the speed (0.05–5 Hz) and intensity (0–100%, Off at zero) of moving stereo micro-delays on the algorithmic wet output. Start at 0.35 Hz and 15–30% depth for subtle movement; increase both for more obvious pitch motion. Depth is limited at faster rates to avoid extreme pitch excursions. This modulation is outside feedback, not a change to the internal decay network; WIDTH at 0% uses identical modulation timing for both channels. The dry signal and convolution branch are unaffected.
+- **RESPONSE:** left-hand graph of the actual wet impulse response at the host sample rate, measured by an independent instance of the selected type. The graph displays the measured remaining stereo impulse energy (reverse-integrated decay), from 0 to −60 dB, on a fixed logarithmic time axis from 0 to 35 seconds. Longer tails extend farther right; the axis does not rescale. The graph includes the algorithmic wet filters and modulation (a deterministic impulse render from the initial LFO phase) but shows normalised remaining energy, not a frequency response. The graph measures settled base parameter settings, not live input, gate, MIX/OUT, bypass or sequencer modulation. During control changes, asynchronous measurements are requested up to ten times per second (at up to 32 kHz for previews); the settled graph is measured at the host sample rate. Very long responses may take longer to calculate.
+- **LO TIME / HI TIME:** Room, Hall, Chamber, Plate, Ambience, Vintage and Spring low/high feedback decay multipliers (50–200%, 100% unchanged). The high band also follows DAMP and SPACE; the transition is the existing damping shelf (approximately 1.2–4.2 kHz). Each target is capped at 30 seconds. These change the length of the tail by frequency, not just its output EQ. Available in Room, Hall, Chamber, Plate, Ambience, Vintage and Spring, including Hybrid, saved, automatable, MIDI Learn and sequencer targets. Other types will receive band controls when individually refined.
+- Twelve common algorithmic reverb settings affect all eleven algorithmic types, are saved, host-automatable, MIDI-learnable and assignable to sequencer targets. Continuous changes are smoothed; SIZE and PRE-DELAY move fractional delay read heads and can produce pitch movement during modulation. TIME sets the nominal base tail duration, except in Non-Linear where it sets the gate duration after the input falls quiet; DAMP and the delay interpolation affect frequency-dependent decay.
+- **MIX / OUT:** blend the dry and processed signals and adjust output level. The Mix Lock preserves the Mix setting when loading presets.
+- **THEME:** 0% artwork, 50% independently selected top/bottom gradient (charcoal by default), 100% effect-colour gradient, with continuous transitions. Both surrounds use one vertical gradient, independently clipped to keep the gap visible. The main colour bar always uses the exact rightmost (100% THEME) gradient top colour. It fades from transparent at 0% to fully opaque at 50%, then fades into the matching upper gradient at 100%. The artwork is fully opaque at 0% and fully transparent at 50%. Target depth dials use the same bar colour independently of its opacity.
+- **Theme Editor (gear):** opens a floating colour editor immediately to the left of the existing THEME knob. Drag its title strip anywhere on the desktop; it opens centred over the plugin and stays above it while editing. Select a component from the scrollable swatch list and use the colour picker. Right-click a swatch/name to Copy or Paste a colour. Reset colour / Reset all restore factory colours. Load, Save and Save As use shareable `.xml` files, with explicit confirmation before overwriting an existing file. Set as Default saves the component palette for new instances. A loaded or edited palette stays with its live instance when the GUI closes, but is not part of DAW or effect-preset state. The artwork blend THEME knob and sequencer HUE/SAT/LUM remain independent. The current XML theme format requires all 42 component colours, including separate Original IR waveform and Edited IR waveform colours. Earlier development theme formats are not supported. Centre gradient top and Centre gradient bottom set the exact endpoints at 50% THEME. Right gradient top / colour bar and Right gradient bottom set the exact endpoints at 100% THEME. The former also sets the colour bar and sequencer target depth dial rings and arcs. Effect accent / popup borders remains a separate colour role for popup borders. The main and sequencer inset panel backgrounds have separate swatches.
+- **Power:** enable or bypass processing.
+- **Parameter resets:** middle-click an applicable knob or slider to restore its factory Init value; left-double-click restores the current saved preset value (Init if unavailable). This includes sequencer target depths and colour knobs. THEME is a GUI-only control and both gestures restore its 50% default.
+- **Preset browser:** browse folders, favourites, save, copy/paste, and step through presets. SAVE and SAVE AS ask for confirmation before replacing an existing preset. Choose Overwrite to replace it or Cancel (Escape) to leave it unchanged. New preset files save without confirmation. Right-click a preset in the list (including Favourites) and choose Delete to move it to the Recycle Bin after confirmation. Cancel or Escape leaves the preset unchanged. Deleting the loaded preset keeps the current sound but clears its file association.
+- **Randomise:** randomise the eight core reverb settings within useful initial ranges, leaving LO CUT, HI CUT, MOD RATE, MOD DEPTH, LO TIME, HI TIME, MIX, OUT and the sequencer unchanged.
+- **SEQ:** show or hide the sequencer without changing its zoom or settings.
 
-4. **Tray Menu Functions**
-   - Left-click opens settings window
-   - Right-click shows context menu:
-     - Settings
-     - Open App Folder
-     - Pause Monitoring
-     - Exit
+MIX at 0% gives the dry path (with OUT and applicable output gate); 100% gives only the wet signal. Mono hosts receive the average of the two wet channels. The internal Power switch crossfades to dry and clears the active reverb tail when fully bypassed. Native host bypass also clears the tail; MIDI CC capture remains available subject to host support. The selected reverb stays active at MIX 0% so returning to wet does not lose the current tail.
 
----
+### Hybrid
 
-## Customising Monitored Locations
+- Activate the HYBRID MODE LED or label. The green LED and short green line between the engine radio indicators show that both engines are linked. HYBRID balance mixes the algorithmic wet signal (0%) with the convolution wet signal (100%), with a smoothed linear balance. Both receive the same input; IR LIVE FX affect only the convolution branch. At either endpoint the unused branch sleeps after smoothing. When no valid IR is available, Hybrid plays the algorithmic reverb alone; switching or replacing kernels uses the existing short fade-through-dry mechanism.
+- Use the two engine radios to switch edit views while linked. Both views keep the same layout whether linked or not; HYBRID appears at the identical reserved upper-left position when linked. Turning the link off selects the branch currently being edited. TYPE and SPACE stay in the algorithmic header; A/B, BLEND and IR export appear in the convolution header. BLEND still controls WAV A/B independently of HYBRID balance. The graph shows the algorithmic response on its page, and the IR decay or waveforms on the IR page; it does not measure the combined response. At intermediate balance values CPU can be higher than either engine alone. HYBRID balance is saved, host-automatable and MIDI-learnable, not a sequencer target.
 
----
+### Convolution
 
-# Settings GUI – Options & Functionality
+- Select Convolution in ENGINE, then click A or B in the header. Choose a mono or stereo WAV (8–384 kHz, up to 30 seconds). Measured IRs and ordinary audio samples are both accepted. Files are decoded and prepared outside the audio callback. The original file is not altered.
+- The edited IR graph measures remaining stereo energy on the same log time scale. IR gain is normalised; leading silence is retained. The graph represents the edited IR at its original sample rate, not a host-rate render of the wet output.
+- **Export (floppy-disc button in the header):** once the current IR is ready, save the edited composite as a new mono/stereo 32-bit IEEE float WAV at its prepared source rate. Includes all baked edits, before JUCE normalisation; excludes LIVE FX, MIX and OUT. Original and existing files are never intentionally overwritten; choose a new filename. Export renders on the worker only when requested.
+- MIX, OUT, Power and all sequencer gate routings remain available. Algorithmic-only knobs and TYPE are hidden in Convolution mode. START skips 0–99% of the original WAV; LENGTH retains 1–100% of the remaining duration (short cropped responses receive a short end fade); ATTACK and RELEASE fade in/out over 0–100% of the retained duration. Defaults 100/0/0 preserve the original envelope. PITCH transposes by band-limited resampling (−12 to +12 st), also changing duration; STRETCH (50–200%) uses stereo-linked waveform-similarity overlap-add to change duration with approximately preserved pitch. Very short responses use sinc resizing instead. The REVERSE on/off LED reverses the transformed samples before the envelope. New controls default to 0 st, 100%, Off. CURVE changes fade curvature (−100% gentle, 0% linear, +100% steep). START and LENGTH crop before transformation; ATTACK and RELEASE apply after it. Edited responses exceeding 30 seconds are rejected; reduce LENGTH or STRETCH. Stretching can colour transient-rich/noisy responses; listen to the results. Changes are non-destructive, cached from the original WAV, and prepared on the worker after controls settle (roughly 200–300 ms plus preparation). The previous response remains audible while preparing; a short fade through dry replaces it. A failed edit retains the previous valid response when available. All IR controls support presets, host automation and MIDI Learn, but not rapid sequencer modulation. JUCE normalisation remains enabled, so envelopes shape the response rather than set absolute gain.
+- LO CUT (20–2000 Hz) and HI CUT (1–20 kHz) are second-order Butterworth filters; the neutral endpoints 20 Hz and 20 kHz bypass their respective filters. HI CUT also bypasses above 49% of the source WAV sample rate. LO EQ and HI EQ provide ±12 dB shelves at 250 Hz and 4 kHz (high shelf limited to 40% of the source rate). Zero dB bypasses each shelf. Tone processing follows crop, pitch, stretch and reverse, and precedes the final attack/release envelope. It is baked into the edited IR on the existing worker, not applied to every incoming sample. Normalisation means the controls change relative tone, not absolute output gain.
+- Use the A and B buttons in the header to choose two WAVs. The X beside each filename clears that slot without deleting its file. Long filenames are ellipsised without changing the font size; hover for the full filename in the information strip. ENGINE uses mutually exclusive radio LEDs. The compact header BLEND knob shows its percentage in the information strip on hover or adjustment. BLEND mixes their time-aligned samples before shared editing: 0% A, 100% B; a single loaded WAV plays across the entire range. Different sample rates are reconciled on the worker at the higher rate, shorter responses are zero-padded, and mono is duplicated when mixed with stereo. Source levels affect the balance; the final composite is normalised by JUCE. Save the preset or DAW project to recall both selected WAVs and BLEND. Place WAVs in `Expanse_Data/IRs` for portable relative paths; files elsewhere are referenced by absolute path, not copied or embedded. Missing, invalid, silent, unsupported and overlength files report an error and pass dry audio. Select a valid WAV to recover. Switching engines or replacing an IR fades through dry rather than running two long convolution engines simultaneously.
 
-The Settings GUI features several tabs that allow for detailed configuration and management of monitored startup items. Use the Settings window which covers all functionality. Just left-click the tray icon to open Settings. Here, you can configure monitoring behaviour, baseline creation, logging preferences, review window size, and manage advanced lists such as Locations, Allowed, and Denied.
+### Sequencer and Gate
 
----
+The complete sequencer supports:
 
-### **1. Options Tab**
+- 32 steps and 16 drag-and-drop target slots, with individual enable and depth.
+- Host Sync or Played MIDI triggering; Loop, Bounce, Reverse, Played and Random directions.
+- Unipolar +, Bipolar and Unipolar - movement; Start/End, linked range, Attack, Release, Depth and Offset.
+- Generated waveforms, saved user sequences, colour adjustments and animated controls. Scroll WAVEFORM or USER to step through adjacent shapes or saved sequences. All dropdowns use the shared stepped wheel handler. The current choice remains selected; choose another item before reapplying the previous choice.
+- Off, Short, Long and Rest gate states, independent gate lengths, nudging and randomisation.
+- Gate routing: Input, Effect, Output or Off.
 
-| Option | Description | Values / Range |
-|---|---|---|
-| **Monitor Interval**           | Set scan interval of Startup locations. | 1000–60000 ms (1–60 sec) |
-| **Tasks Scan Interval**        | Set scan interval of Scheduled Tasks. | 10000–3600000 ms (10sec–1hr) |
-| **Review Window Width**        | Sets the width of the review window. | 400–1600 pixels |
-| **Review Window Height**       | Sets the height of the review window. | 200–900 pixels |
-| **Clear Log on Start**         | Create a new log file on each startup. | (On/Off) |
-| **Create Persistent Baseline** | Creates a baseline of existing startup items on first run to reduce false alerts. | (On/Off) |
-| **Monitor Scheduled Tasks**    | When enabled, scheduled tasks are included in the monitoring process. | (On/Off) |
-| **Monitor Registry Locations** | Monitors registry keys for startup programs. Disable for folder monitoring only. | (On/Off) |
-| **Review items selected by default** | Detected items checkboxes are auto checked, or not. | (On/Off) |
-| **Review denied items again**  | CHECKED: Displays whenever new items detected. UNCHECKED: Only displays if an item isn't in Allowed or Denied list.	| (On/Off) |
-| **Theme**                      | Sets the skin theme. | Light, Dark, System |
-| **Reset to Defaults**          | Restores all settings to their default values. | Button |
-| **Settings Folder**            | Opens application settings folder for manual review or backup. | Button |
-| **Pause Monitoring**           | Works in tandem with Tray Menu to pause the motioring of all locations/tasks. | (On/Off) |
+Drag an eligible parameter label to a target slot to assign it. User sequences use the `.expanseseq` extension; presets use `.expansepreset`.
 
-**NOTE:** Please be aware that all settings are saved immediately. The only things that aren't are changes to the fields on the Options tab and Reset to Defaults. These require clicking Apply, this will then save and exit. Click Cancel to ignore these changes.
+### Portable data
 
----
+The running plugin creates its data directory beside its VST3 file or bundle. The name is derived from the compiled product name: `Expanse_Data`. Settings, Presets, Sequences, Themes and IRs are separate subfolders. Component colour defaults are stored in `Settings/Theme.xml`; shared theme files are initially browsed in `Themes`. If the portable Settings folder cannot be created or is not writable, component themes use `%APPDATA%/Dead Channel Audio/Expanse_Data/Settings` (and its sibling Themes folder) only as a fallback. The existing storage policy for other settings is unchanged. The build does not create the data directory or install the plugin. Back up the data folder with the plugin.
 
-### **2. Locations Tab**
-**Use Locations Tab** to tailor what areas of the system are monitored. Add, remove, or edit to suit your needs. You can use this to monitor any folder or registry key for changes, other than startup.
- 
-Manage the folders and Registry keys that are monitored for changes. Each folder is scanned for its direct files and each Registry key for its direct values; subfolders and subkeys are not scanned recursively. Scheduled Task monitoring is controlled separately on the Options tab. Unticking a Location stops monitoring it, not the underlying Windows startup mechanism.
+### Project foundation
 
-**How to Use:**
+The project uses its own VST3 code `exp1`, bundle ID `com.sl23.expanse`, state schema 34, `ExpanseParameters` and `ExpanseSequence` XML tags, and independent preset and sequence extensions. No migration from earlier unreleased Expanse state/preset schemas or Template is provided. Recreate any development presets from earlier versions. Keep the original Template master separate. Follow AGENTS.md for subsequent development.
 
-- **List View:** See all locations currently being monitored. Use checkboxes to enable/disable that item. Changes saved immediately.
+The effect supports algorithmic reverb and convolution of measured IRs and ordinary WAV files. Non-destructive IR envelope, pitch, stretch, reverse, filtering, EQ, chorus, stereo and character editing is implemented; additional IR processing is planned. Hybrid supports parallel algorithmic and convolution wet signals. Additional contextual controls will be added as their DSP is implemented. Room uses eight feedback delay lines, four diffusion stages per channel and six early taps. DIFFUSION blends direct wet reflections with four cascaded allpass scattering stages per channel; at maximum it smooths individual reflections without feeding extra energy back into the tank. DENSITY varies early reflection count, feedback-path excitation, scattering and recurrence spacing, from sparse echoes to dense tails. Compare these controls using a short dry click, snare or pluck with MIX at 100%; for DENSITY, reduce DIFFUSION first, since diffusion itself fills the gaps between reflections. Sustained sounds may mask the difference. TIME sets base feedback decay, LO TIME and HI TIME scale their respective bands; DAMP shortens high-frequency decay and darkens early and late reflections. WIDTH moves from mono to enhanced stereo with level compensation above 100%. Room spaces differ in geometry, absorption and early/late balance. The excitation level is independent of TIME, so longer settings can produce a substantially louder tail. SIZE scales the reflection and feedback delays over a wider range. Adjust MIX and OUT to taste. Hall uses sixteen feedback delay lines, four output diffusion stages per channel and ten early taps with longer, independent timings. Like Room, Hall uses fixed excitation independent of TIME, density-dependent recurrence spacing, band-dependent feedback decay and compensated WIDTH. Chamber uses six feedback delay lines, three wet-output diffusion stages per channel, twelve clustered early taps, density-controlled Householder scattering and recurrence spacing, fixed excitation, band-dependent feedback decay and compensated WIDTH. Plate uses a two-branch recirculating tank with in-loop allpasses, density-dependent coupling, recurrence spacing and pickup count, fixed excitation, band-dependent feedback decay, separate wet-output diffusion, compensated WIDTH and eight short early taps. Five voicings change loop geometry, scattering, absorption and calibrated output level. TIME is a nominal low-band target; the dispersive allpasses can make measured decay differ from the nominal value. Ambience uses four independent short comb paths with fixed excitation, band-dependent feedback losses, density-controlled recurrence spacing and distributed pickups, four output diffusion stages per channel and ten early taps. Its four spaces vary geometry, absorption, stereo spread and reflection balance. For compact ambience, try TIME 0.2–0.6 s, low PRE-DELAY and EARLY/LATE below 50%; longer decays remain available. Vintage uses eight independently recirculating combs, era-dependent input bandwidth, internal modulation, fixed excitation, band-dependent feedback losses, density-dependent recurrence spacing, and three output allpasses per channel. Compare the four SPACE choices with identical knob settings and a short pluck or sustained synth tone. Spring uses three dispersive feedback waveguides with cascaded allpasses and four early taps, approximating metallic spring propagation. Non-Linear uses three allpass diffusers per channel and four damped combs with a retriggerable gate. After the pre-delayed input becomes quiet, TIME controls the hold plus short release; continuous input keeps the gate open. Try TIME 0.3–0.8 s with a snare and high EARLY/LATE for a classic gated tail. Shimmer uses four feedback delay lines with dual-head octave-up pitch shifting in the feedback paths, three input diffusers per channel and separate early reflections. The initial octave interval and feedback blend are fixed; later contextual controls may expand these. Cloud uses two long cross-coupled recirculating loops, cascaded allpasses and six independently timed, modulated pickup taps per channel for diffuse, evolving textures. Try high DIFFUSION and DENSITY, TIME 5–10 s, and high EARLY/LATE. Granular uses a four-line scattering tank as a source for eight overlapping stereo grains with randomised positions, varied playback rates and occasional reverse playback. DIFFUSION shapes the grain length and scatter, DENSITY adds the second grain pair per channel, and SIZE scales the source and grain timing. Try a short synth note, high EARLY/LATE and TIME 3–8 s. All use separate early reflections. Only the selected type processes audio, except during the short type crossfade. Buffers are preallocated, coefficient recalculation is conditional, and the response worker is editor-owned and idle between requests. CPU efficiency without reducing sound quality is a development requirement from the first reverb implementation.
 
-- **Context Menu:** Right click the list view to access options.
-  - **Edit:** Modify an existing location's settings. Right Click a list view item, select Edit, then the edit field appears below. Make your changes and click the Edit button to save.
-  - **Remove:** Remove a location if you no longer wish to monitor it. A confirmation message appears at the bottom of the window with OK/Cancel buttons.
-  - **Refresh:** Likely not necessary, added to facilitate refreshing the view in case auto-refresh fails.
-  - **Add Folder:** Browse to a folder and add it to your monitoring list.
-  - **Add Registry Path:** Add a new registry startup location to monitor. Use the "Open RegEdit" from the context menu, then use RegEdit to browse to your location. Copy the desired path into the edit field, then click "Add Path" button to add to the list.
-  - **Open RegEdit:** Use this to locate registry locations you want to add as a monitored location.
----
+### IR modulation, stereo and character
 
-- **Default Locations:**
-```
-[Folders]
-C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\
-C:\Users\<Username>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup
+In Convolution mode all 18 IR editing rotaries are visible together in a shared two-row grid. FX MODE occupies the lower-left column beneath the reserved HYBRID position; REVERSE and IR status remain in the footer. The header BLEND remains separate. No editing-page switch is required. FX MODE selects IR (fixed effects rendered into the IR) or LIVE (default, chorus and character processing directly on the wet signal). CHORUS blends stereo modulated delays, RATE sets modulation speed and DEPTH sets modulation depth. WIDTH always adjusts the IR mid/side balance. DRIVE applies saturation (0% bypass); BITS selects 4–24 bit quantisation or OFF (bypass); LO-FI reduces sample rate (0% bypass). In IR mode the character effects use peak-relative saturation, quantisation and averaged sample hold before the final envelope. In LIVE mode the character effects follow chorus and use a shared adaptive peak reference for audible saturation and bit crushing even on quiet wet signals, plus sample hold down to 1.5 kHz. Live BITS reserves 6 dB of virtual converter headroom for stronger quantisation on reverb tails. Live adjustments do not rebuild the kernel; neutral settings suspend the live effects after a short fade. The graph measures the edited IR, not live effects. Long IRs use JUCE zero-latency non-uniform FFT partitioning, with short IRs retaining uniform partitioning. No reduction of IR resolution or duration is used for optimisation.
 
-[Registry]
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\RunOnce
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunOnce
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders
-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders
-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunServicesOnce
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\RunServicesOnce
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunServices
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\RunServices
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Userinit
-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell
-HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Windows
-HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Session Manager
-```
----
+### IR display
 
-### **3. Allowed Tab**
+In Convolution mode select DECAY or WAVEFORMS using the two radio LEDs above the graph. The original and edited waveforms share a linear time axis and a common vertical peak reference; stereo channels are separate. The graph uses the longer duration of the two responses. The legend identifies each waveform, and both colours can be set independently in the Theme Editor. The edited waveform follows the prepared IR after changes settle, before convolution normalisation; live FX are not shown. The original waveform is the unedited selected WAV or blended composite. Adjust the IR knobs to edit the response; the graph is read-only. The display selection is editor-local and does not change audio or saved presets. Scroll up over the decay plot to zoom the vertical range from 0 to -60 dB towards 0 to -15 dB; scroll down to restore the full range. This applies to algorithmic and IR decay (including Hybrid pages) and does not change the time axis, waveform view or audio.
 
-**Purpose:**
+### MIDI Learn
 
-Manage the list of startup items that are explicitly allowed. Items in this list will not trigger alerts or warnings.
+The sequencer HUE, SAT and LUM colour knobs are excluded from MIDI Learn. Their normal adjustments, host parameters, saved values and colour lock remain available.
 
-**How to Use:**
-- **Context Menu**
-  - **Remove:** Remove items that are no longer trusted. Select item in the list view, click "Remove". Review the confirmation at the bottom of the window and select OK/Cancel as desired.
-  - **Refresh:** Refreshes list. Unlikely to be required as changes are applied immediately, but, just in case!
-  - **CopyPath:** Copies the full path of selected item.
-  - **Information...:** Displays available read-only metadata about the item.
-  - **Move to Denied:** Transfers selected entries to Denied without immediately deleting live Windows items. Normal monitoring and Denied settings then apply.
-  - **Enable Task / Disable Task:** Changes the enabled state of concrete scheduled tasks; see Scheduled Task Management below.
-- **Use Case:**  
-  For trusted programs you know and want to keep running at startup.
-- **Manual rule additions:**
-  You can now add your own rules to both the allowed/Denied tabs, but please read this first: [Warning and instructions.](Allowed_Denied_Rules.md)
+MIDI Learn and existing assignments remain available when the plug-in’s own Power switch is off, as long as the host delivers MIDI CC messages. Native host bypass is separate; CCs are also captured in the bypass callback when the host invokes it. A host that suspends processing or stops forwarding MIDI while bypassed cannot be controlled by the plug-in.
 
----
+Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are saved independently of presets in `Expanse_Data/Settings/MidiLearn.ini`. The host must deliver MIDI CC messages to the plug-in.
 
-### **4. Denied Tab**
+For the shared 32-step sequencer, enable SEQ and MIDI Learn, then click the outlined STEPS arrow pair or GATE arrow pair and move a hardware control transmitting absolute MIDI CC values (0–127). Each pair has its own CC assignment. Every increase of one CC unit rotates right by one cell; every decrease of one rotates left by one cell. Larger changes rotate by the exact signed difference, wrapping across all 32 cells, even when intermediate messages arrive between updates. STEPS rotates values only; GATE rotates gate states only. Learning establishes the starting position without rotating the pattern; restored mappings use the first received value as their starting position. Mappings work with the editor closed while the host forwards MIDI. Right-click either outlined pair to clear it. Other MIDI controls remain unchanged. Relative encoder modes are not supported for these nudges; configure the controller or host to send absolute CC values.
 
-**Purpose:**
+#### Shared interface controls
 
-Manage the list of startup items that are explicitly denied. Any item matching entries in this list will trigger alerts and may be blocked.
+- GUI Zoom: choose a percentage or resize the window. Only **Set as Default** changes the global `Settings/ZoomDefault.txt` preference. Host state restores each instance’s zoom independently of effect presets.
+- Sequencer colour lock: the padlock beside LUM saves and locks the current HSL as the default in `Settings/SequencerColour.xml`. Yellow overrides preset colours, grey allows them. Changing HSL away from the default unlocks; returning to it relocks. A manually unlocked matching colour stays unlocked until it is changed. DAW state saves the actual colour and lock state.
+- MIDI Learn: WAVEFORM and USER can be assigned just like other dropdowns. CC values select items across the available list; USER uses the current file list and safely ignores an empty list. Sequence actions run on the message thread even with the editor closed.
 
-**How to Use:**  
-- **Context Menu**
-  - **Remove:** Remove entries if a program is no longer considered a threat. Select item in the list view, click "Remove". Review the confirmation at the bottom of the window and select OK/Cancel as desired.
-  - **Refresh:** Refreshes list. Unlikely to be required as changes are applied immediately, again, just in case!
-  - **CopyPath:** Copies the full path of selected item.
-  - **Information...:** Displays available read-only metadata. Previously removed objects may no longer be available.
-  - **Move to Allowed:** Transfers selected entries to Allowed, but does not restore any previously deleted Windows objects.
-- **Use Case:**  
-  For known threats, unwanted software, or items you want to prevent from running at startup.
-- **Manual rule additions:**
-  You can now add your own rules to both the allowed/Denied tabs, but please read this first: [Warning and instructions.](Allowed_Denied_Rules.md)
+The TARGETS depth dials use the product theme-bar accent independently of the sequencer HUE/SAT/LUM controls.
 
----
+## Build
 
-### **5. Other Tabs**
+Place the project at `_Projects\Expanse` beside `_Projects\_Tools`. Keep `Resources\logo.png` (280 × 43 recommended) and `Resources\background.jpg` (910 × 470 recommended) in the project folder. The background is optional; missing or invalid artwork falls back to the surround gradient at the artwork end of THEME. Rebuild after replacing either artwork file. Future source updates exclude Resources.
 
-Additional tabs for advanced settings, such as:
-- **Base Startup / Base Tasks:** View and manage the persistent baselines of startup items and scheduled tasks.
-  - **Use:** See which items were present during initial setup and adjust the baselines as needed.
-  - **Move to Denied:** Transfers selected baseline entries to Denied.
-  - **Information...:** Displays available read-only information about the selected item.
-  - **Base Tasks** also provides **Enable Task** and **Disable Task**.
-- **Log:**  View logging details, such as log file path and retention. Delete existing log to start afresh. You can select and right click to copy or use keyboard shortcuts.
+Save your PHI session before building. Double-click `- Build.bat`; it forcibly closes any running `PolyHostInterface.exe` instance before building, so unsaved host changes may be lost. Close other VST3 hosts normally if they are using Expanse. The script expects:
 
----
+- CMake at `_Projects\_Tools\cmake\_4.4.2\bin\cmake.exe`
+- JUCE 9.0.4 at `_Projects\_Tools\JUCE\_9.0.4`
+- Visual Studio Community 2026 x64
 
-## Scheduled Task Management
+The portable binary is written to `dist\Expanse.vst3`. If the build fails, send `Results.log`.
 
-Open Settings and select **Base Tasks**, or select a concrete scheduled-task entry in **Allowed**.
+## Testing
 
-- To change one task, right-click its unticked row and select **Enable Task** or **Disable Task**.
-- To change multiple tasks, tick their checkboxes, then right-click any checked task and select the required command. Checked non-task entries and rules are ignored.
-- Confirm the operation. A progress window and a results dialog show the outcome, and each attempted task operation is logged as `ENABLE_TASK` or `DISABLE_TASK`.
-- The **Task state** column displays Enabled or Disabled. It reads Windows directly when entering either tab, choosing Refresh or completing an enable/disable operation. Unavailable means Windows did not return the task state; it does not mean Disabled. Non-task entries and rules have no task state.
-- Use **Information...** to inspect the available task definition and runtime state.
-
-Disabling a task leaves it registered in Windows and prevents future starts while disabled; it does not stop a task that is already running. Enabling restores its ability to run according to its existing triggers. These commands do not change task triggers, Allowed/Denied entries or baseline fingerprints. Denied rules still apply. Disabling system or application maintenance tasks can affect Windows or application functionality. Delay controls are not provided.
-
----
-
-## **Managing Tabs Effectively**
-
-- **Use Allowed and Denied Tabs** to fine-tune which startup items are permitted or blocked. For example if a review was accidentally accepted or denied, you can amend here.
-- **Review Baseline** periodically to ensure only legitimate items are included.
-- **Consult Log Tab** for troubleshooting or audit purposes.
-
----
-
-## **Typical Usage Flow**
-
-1. **Configure monitoring frequency and targets** in Main Settings.
-2. **Review Locations Tab** — enable/disable or add/remove monitored areas.
-3. **Populate Allowed Tab** with trusted items to reduce unnecessary alerts.
-4. **Populate Denied Tab** with unwanted or suspicious items for proactive blocking.
-5. **Check Baseline and Log Tabs** for additional control and troubleshooting.
-6. **Save and exit** — settings take effect immediately.
-
----
-
-## **Notes**
-
-- Invalid values prompt warnings and revert to previous/default settings.
-- All changes are saved automatically unless otherwise specified.
-- Tip: To reduce repeat notification of items already denied but that continue to reoccur, uncheck the box for `Review denied items again`.
-
----
-
-For further support or questions, contact me, preferably on the StartupMonitor forum at [PortableFreeware.com](https://www.portablefreeware.com/forums/viewtopic.php?t=26600&start=15).
-
----
-
-## Building & Running
-
-1. Requires [python-3.10.9-embed-amd64](https://www.python.org/downloads/windows/).
-2. Extract Source files and open `build_SM64.bat`.
-3. The build script defaults to the versioned portable Python folder `_Tools\Python\_3.10.9` beside the project folder. If necessary, change this line to point to the folder containing `python.exe`:
-   `set "PYTHON_DIR=%TOOLS_DIR%\python\_3.10.9"`
-4. Run `build_SM64.bat` to create the exe.
-
----
-
-## License
-
-MIT
-
----
+- Double-click `- Build.bat` and confirm the host identifies the Expanse v0.1.50, separately from Template and other plugins.
+- Compare Ambience, Chamber, Cloud, Granular, Hall, Non-Linear, Plate, Room, Shimmer, Spring and Vintage with identical settings and a short dry snare or synth note, MIX 100%, sequencer off: listen for a wet tail; compare TIME 0.3 s versus 5 s, PRE-DELAY 0 versus 200 ms, and vary each remaining control. MIX 0% and Power off should give dry audio at OUT 0 dB with gate off. Test preset and sequence save/load, parameter resets, MIDI Learn and normal host shutdown.
+- Assign MIX, OUT or another supported shared parameter to TARGETS and compare its depth dial ring/arc with the main colour bar at THEME 50%. Verify the dial remains visible at THEME 0% and 100%, and changing HUE/SAT/LUM affects the sequencer colour, not the depth dial accent.
+- In Convolution, compare LO CUT at 20/1000 Hz, HI CUT at 20000/2000 Hz, and each shelf at ±12 dB with a broadband WAV. Confirm all four controls reset to their neutral settings, recall with presets, and appear in Convolution and the Hybrid CONVOLUTION page.
+- In Convolution (or the Hybrid CONVOLUTION page), compare DRIVE 0/100%, BITS OFF/8/7/6/5/4 bit and LO-FI 0/100% with a broadband WAV and MIX 100%. Wait for the edited IR to replace the previous kernel; listen to tone and tail changes, verify resets and preset recall, and compare settled CPU with v0.1.13.
+- Test GUI zoom, new reverb parameter units and host automation. Confirm the response changes during control movement and settles to the full-rate measurement, is hidden while the preset browser is open, and works after editor reopen. Assign each reverb parameter to a sequencer target and verify its audible movement. Compare CPU in PHI with Power on and off, editor open and closed, and test shutdown during a long response calculation.
+- Open the gear editor, verify centring, movement outside the plugin and topmost behaviour during normal GUI interaction. Verify palette changes in the main panels, sequencer, preset browser, MIDI Learn and dropdowns; copy/paste, individual/all resets, Save/Save As confirmation and Load. Save as Default and reload the plugin, then open a DAW project with a different palette history: colours must come from the plugin, while instance zoom and sequencer HSL are restored normally. Test multiple instances, cancel file dialogs, and close the host with the theme editor open.
