@@ -243,5 +243,5 @@ echo "%OUTPUT_EXE%"
 echo.
 
 timeout /t 2 /nobreak >nul
-start "" "%OUTPUT_EXE%"
+:: start "" "%OUTPUT_EXE%"
 exit /b 0
