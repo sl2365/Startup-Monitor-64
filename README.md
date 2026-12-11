@@ -9,8 +9,6 @@
 
 </div>
 
-![StartupMonitor1](Resources/StartupMonitor1.jpg)
-
 ## Overview
 
 This Windows tray application monitors system startup locations, scheduled tasks, and registry entries for changes or new items. It alerts the user to new startup entries, lets the user approve or deny them, and provides options for logging and deletion. All configuration and log files are stored in a dedicated `App` folder within the application's directory, making it fully portable.
@@ -117,18 +115,20 @@ The Settings GUI features several tabs that allow for detailed configuration and
 |---|---|---|
 | **Monitor Interval**           | Set scan interval of Startup locations. | 1000–60000 ms (1–60 sec) |
 | **Tasks Scan Interval**        | Set scan interval of Scheduled Tasks. | 10000–3600000 ms (10sec–1hr) |
-| **Review Window Width**        | Sets the width of the review window. | 400–1600 pixels |
-| **Review Window Height**       | Sets the height of the review window. | 200–900 pixels |
+| **Review Window Width**        | Sets the initial width of new Review dialogs, not the main Settings window. | 400–1600 logical pixels |
+| **Review Window Height**       | Sets the initial height of new Review dialogs, not the main Settings window. | 200–900 logical pixels |
 | **Clear Log on Start**         | Create a new log file on each startup. | (On/Off) |
 | **Create Persistent Baseline** | Creates a baseline of existing startup items on first run to reduce false alerts. | (On/Off) |
 | **Monitor Scheduled Tasks**    | When enabled, scheduled tasks are included in the monitoring process. | (On/Off) |
 | **Monitor Registry Locations** | Monitors registry keys for startup programs. Disable for folder monitoring only. | (On/Off) |
 | **Review items selected by default** | Detected items checkboxes are auto checked, or not. | (On/Off) |
 | **Review denied items again**  | CHECKED: Displays whenever new items detected. UNCHECKED: Only displays if an item isn't in Allowed or Denied list.	| (On/Off) |
-| **Theme**                      | Sets the skin theme. | Light, Dark, System |
+| **Theme**                      | Sets the skin theme. Explicit Light/Dark uses a built-in Qt style fallback if the platform cannot apply the requested theme. | Light, Dark, System |
 | **Reset to Defaults**          | Restores all settings to their default values. | Button |
 | **Settings Folder**            | Opens application settings folder for manual review or backup. | Button |
 | **Pause Monitoring**           | Works in tandem with Tray Menu to pause the motioring of all locations/tasks. | (On/Off) |
+
+**Review window sizing:** These dimensions apply to the next new Review dialog after applying the Options settings. If editing `App/Settings.ini` manually, exit Startup Monitor first, then restart it. Sizes are in Qt logical (DPI-independent) pixels. The Review window opens on the screen containing the mouse pointer and is fitted to that screen's available work area, including its window frame. The saved dimensions are not changed. Qt applies Windows display scaling automatically; scrollbars keep the content and controls accessible if they cannot fit. The main Settings window is not affected.
 
 **NOTE:** Please be aware that all settings are saved immediately. The only things that aren't are changes to the fields on the Options tab and Reset to Defaults. These require clicking Apply, this will then save and exit. Click Cancel to ignore these changes.
 

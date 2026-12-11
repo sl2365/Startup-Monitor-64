@@ -14,6 +14,7 @@ from PySide6.QtCore import QEvent, QItemSelectionModel, QThread, QTimer, Qt, Sig
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
+    QCursor,
     QIcon,
     QIntValidator,
     QPalette,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QInputDialog,
@@ -37,6 +39,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QRadioButton,
+    QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -106,7 +110,7 @@ NUMERIC_OPTIONS = (
         "700",
         400,
         1600,
-        "Range: 400–1600 pixels",
+        "Range: 400–1600 logical pixels (fits available screen)",
     ),
     (
         "ReviewWindowHeight",
@@ -115,7 +119,7 @@ NUMERIC_OPTIONS = (
         "450",
         200,
         900,
-        "Range: 200–900 pixels",
+        "Range: 200–900 logical pixels (fits available screen)",
     ),
 )
 
@@ -169,141 +173,164 @@ def apply_theme(
     application: QApplication,
     theme_name: str,
 ) -> None:
-    if not hasattr(
-        application,
-        "_startup_monitor_system_palette",
-    ):
+    if not hasattr(application, "_startup_monitor_system_palette"):
         application._startup_monitor_system_palette = QPalette(
             application.palette()
         )
+        application._startup_monitor_system_style = (
+            application.style().objectName()
+        )
+        application._startup_monitor_theme_fallback = False
 
     theme = theme_name.strip().lower()
-    style_hints = application.styleHints()
+    if theme not in ("light", "dark", "system"):
+        theme = "system"
 
-    if hasattr(style_hints, "setColorScheme"):
+    # Restore the original platform style before requesting a new scheme.
+    # Fusion is only used when native drawing cannot honour the request.
+    application.setStyleSheet("")
+    if application._startup_monitor_theme_fallback:
+        application.setStyle(application._startup_monitor_system_style)
+        application._startup_monitor_theme_fallback = False
+        application.setPalette(QPalette())
+
+    style_hints = application.styleHints()
+    supports_scheme = hasattr(style_hints, "setColorScheme")
+    if supports_scheme:
+        scheme = {
+            "light": Qt.ColorScheme.Light,
+            "dark": Qt.ColorScheme.Dark,
+            "system": Qt.ColorScheme.Unknown,
+        }[theme]
+        style_hints.setColorScheme(scheme)
+
+    if theme == "system":
+        if not supports_scheme:
+            application.setPalette(QPalette(
+                application._startup_monitor_system_palette
+            ))
+        return
+
+    palette = application.palette()
+    dark_palette = (
+        palette.color(QPalette.ColorRole.Window).lightness() < 128
+        and palette.color(QPalette.ColorRole.Base).lightness() < 128
+        and palette.color(QPalette.ColorRole.Text).lightness() >= 128
+    )
+    light_palette = (
+        palette.color(QPalette.ColorRole.Window).lightness() >= 128
+        and palette.color(QPalette.ColorRole.Base).lightness() >= 128
+        and palette.color(QPalette.ColorRole.Text).lightness() < 128
+    )
+    # The classic Windows styles use native theme assets for controls,
+    # so a dark palette alone does not make them reliably dark.
+    native_light_only = application.style().objectName().casefold() in (
+        "windows", "windowsvista"
+    )
+    if supports_scheme and (
+        (theme == "dark" and dark_palette and not native_light_only)
+        or (theme == "light" and light_palette)
+    ):
         if theme == "light":
-            style_hints.setColorScheme(
-                Qt.ColorScheme.Light
-            )
             application.setStyleSheet(
                 "QHeaderView::section {"
                 "background-color: #d2d2d2;"
                 "color: #000000;"
                 "}"
             )
-        elif theme == "dark":
-            style_hints.setColorScheme(
-                Qt.ColorScheme.Dark
-            )
-            application.setStyleSheet("")
-        else:
-            style_hints.setColorScheme(
-                Qt.ColorScheme.Unknown
-            )
-            application.setStyleSheet("")
-
         return
 
-    if theme == "system":
-        system_palette = getattr(
-            application,
-            "_startup_monitor_system_palette",
-            None,
-        )
-
-        if system_palette is not None:
-            application.setPalette(
-                QPalette(system_palette)
-            )
-
-        application.setStyleSheet("")
-        return
-
-    palette = QPalette(
-        getattr(
-            application,
-            "_startup_monitor_system_palette",
-            application.palette(),
-        )
-    )
-
+    # Qt's scheme setter is only a platform hint. Use a palette-aware
+    # built-in style if that hint is unavailable or not honoured.
+    application.setStyle("Fusion")
+    application._startup_monitor_theme_fallback = True
+    palette = QPalette(application.palette())
     if theme == "dark":
-        palette.setColor(
-            QPalette.ColorRole.Window,
-            QColor(32, 32, 32),
-        )
-        palette.setColor(
-            QPalette.ColorRole.WindowText,
-            QColor(240, 240, 240),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Base,
-            QColor(25, 25, 25),
-        )
-        palette.setColor(
-            QPalette.ColorRole.AlternateBase,
-            QColor(38, 38, 38),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Text,
-            QColor(240, 240, 240),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Button,
-            QColor(45, 45, 45),
-        )
-        palette.setColor(
-            QPalette.ColorRole.ButtonText,
-            QColor(240, 240, 240),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Highlight,
-            QColor(0, 120, 215),
-        )
-        palette.setColor(
-            QPalette.ColorRole.HighlightedText,
-            QColor(255, 255, 255),
-        )
+        colours = {
+            "Window": (32, 32, 32),
+            "WindowText": (240, 240, 240),
+            "Base": (25, 25, 25),
+            "AlternateBase": (38, 38, 38),
+            "Text": (240, 240, 240),
+            "Button": (45, 45, 45),
+            "ButtonText": (240, 240, 240),
+            "BrightText": (255, 255, 255),
+            "ToolTipBase": (45, 45, 45),
+            "ToolTipText": (240, 240, 240),
+            "Highlight": (0, 120, 215),
+            "HighlightedText": (255, 255, 255),
+            "Link": (108, 182, 255),
+            "LinkVisited": (199, 155, 255),
+            "Light": (65, 65, 65),
+            "Midlight": (55, 55, 55),
+            "Mid": (45, 45, 45),
+            "Dark": (19, 19, 19),
+            "Shadow": (12, 12, 12),
+            "PlaceholderText": (150, 150, 150),
+        }
+        disabled_text = QColor(125, 125, 125)
     else:
-        palette.setColor(
-            QPalette.ColorRole.Window,
-            QColor(235, 235, 235),
-        )
-        palette.setColor(
-            QPalette.ColorRole.WindowText,
-            QColor(0, 0, 0),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Base,
-            QColor(250, 250, 250),
-        )
-        palette.setColor(
-            QPalette.ColorRole.AlternateBase,
-            QColor(240, 240, 240),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Text,
-            QColor(0, 0, 0),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Button,
-            QColor(220, 220, 220),
-        )
-        palette.setColor(
-            QPalette.ColorRole.ButtonText,
-            QColor(0, 0, 0),
-        )
-        palette.setColor(
-            QPalette.ColorRole.Highlight,
-            QColor(0, 120, 215),
-        )
-        palette.setColor(
-            QPalette.ColorRole.HighlightedText,
-            QColor(255, 255, 255),
-        )
+        colours = {
+            "Window": (235, 235, 235),
+            "WindowText": (0, 0, 0),
+            "Base": (250, 250, 250),
+            "AlternateBase": (240, 240, 240),
+            "Text": (0, 0, 0),
+            "Button": (220, 220, 220),
+            "ButtonText": (0, 0, 0),
+            "BrightText": (255, 255, 255),
+            "ToolTipBase": (255, 255, 220),
+            "ToolTipText": (0, 0, 0),
+            "Highlight": (0, 120, 215),
+            "HighlightedText": (255, 255, 255),
+            "Link": (0, 103, 184),
+            "LinkVisited": (122, 61, 184),
+            "Light": (255, 255, 255),
+            "Midlight": (240, 240, 240),
+            "Mid": (160, 160, 160),
+            "Dark": (128, 128, 128),
+            "Shadow": (70, 70, 70),
+            "PlaceholderText": (100, 100, 100),
+        }
+        disabled_text = QColor(130, 130, 130)
 
+    for role, rgb in colours.items():
+        palette.setColor(getattr(QPalette.ColorRole, role), QColor(*rgb))
+    for role in ("WindowText", "Text", "ButtonText", "PlaceholderText"):
+        palette.setColor(
+            QPalette.ColorGroup.Disabled,
+            getattr(QPalette.ColorRole, role),
+            disabled_text,
+        )
     application.setPalette(palette)
-    application.setStyleSheet("")
+
+
+def _review_dimension(settings: Dict[str, str], key: str) -> int:
+    # The INI can be edited outside the validated Options controls.
+    for option, _label, _validation, default, minimum, maximum, _description in NUMERIC_OPTIONS:
+        if option == key:
+            try:
+                value = int(settings.get(key, default))
+            except (TypeError, ValueError):
+                value = int(default)
+            return max(minimum, min(maximum, value))
+    raise KeyError(key)
+
+
+def _fit_review_dimensions(
+    width: int,
+    height: int,
+    available_width: int,
+    available_height: int,
+    frame_width: int,
+    frame_height: int,
+) -> tuple[int, int]:
+    # QWidget and QScreen use the same DPI-independent coordinate system.
+    # Never multiply or divide these dimensions by the device pixel ratio.
+    return (
+        min(width, max(1, available_width - max(0, frame_width))),
+        min(height, max(1, available_height - max(0, frame_height))),
+    )
 
 
 def item_type_colour(
@@ -517,14 +544,42 @@ class ReviewDialog(QDialog):
         self.completed = False
 
         self.setWindowTitle("Startup Monitor - Review")
-        self.resize(max(600, width), max(320, height))
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
 
-        layout = QVBoxLayout(self)
+        # Open the notification on the screen the user is working on.
+        screen = QApplication.screenAt(QCursor.pos()) or self.screen()
+        self._requested_width = width
+        self._requested_height = height
+        if screen is not None:
+            self.setScreen(screen)
+            self.move(screen.availableGeometry().topLeft())
+
+        # Create the native window so its actual frame margins are available.
+        # This is only done while constructing a Review notification.
+        self.winId()
+        width, _height = self._fitted_size()
+
+        # Keep normal layouts unchanged when they fit. On a small work area
+        # or with large accessibility fonts, scroll the contents rather than
+        # forcing the window beyond the available screen or hiding actions.
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea(self)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored,
+        )
+        outer_layout.addWidget(scroll)
+        content = QWidget()
+        layout = QVBoxLayout(content)
         title = QLabel("New or changed startup items were detected.")
         title.setStyleSheet("font-weight: bold; font-size: 11pt;")
+        title.setWordWrap(True)
         layout.addWidget(title)
-        layout.addWidget(QLabel("Tick an item to allow it. Unticked items will be denied and removed."))
+        instructions = QLabel("Tick an item to allow it. Unticked items will be denied and removed.")
+        instructions.setWordWrap(True)
+        layout.addWidget(instructions)
 
         self.table = QTableWidget(len(items), 5)
         self.table.setHorizontalHeaderLabels(["Allow", "Name", "Type", "Status", "Path / Command"])
@@ -543,6 +598,8 @@ class ReviewDialog(QDialog):
             allow_cell = QTableWidgetItem()
             allow_cell.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
             allow_cell.setCheckState(Qt.CheckState.Checked if item.allowed else Qt.CheckState.Unchecked)
+            # The original index moves with the checkbox when Qt sorts the row.
+            allow_cell.setData(Qt.ItemDataRole.UserRole, row)
             self.table.setItem(row, 0, allow_cell)
             self.table.setItem(row, 1, QTableWidgetItem(item.display_name))
 
@@ -579,33 +636,110 @@ class ReviewDialog(QDialog):
 
         self.table.resizeColumnsToContents()
         self.table.setSortingEnabled(True)
+        # The default scroll-area size hint can make a 200-pixel dialog
+        # unnecessarily large. Reserve space for the header and a row.
+        self.table.setMinimumHeight(
+            self.table.horizontalHeader().sizeHint().height()
+            + self.table.verticalHeader().defaultSectionSize()
+            + 2 * self.table.frameWidth()
+        )
         layout.addWidget(self.table)
-
-        buttons = QHBoxLayout()
 
         select_all_button = QPushButton("Select All")
         select_all_button.clicked.connect(self.select_all_items)
-        buttons.addWidget(select_all_button)
-
         select_none_button = QPushButton("Select None")
         select_none_button.clicked.connect(self.select_no_items)
-        buttons.addWidget(select_none_button)
-
         export_button = QPushButton("Export")
         export_button.clicked.connect(self.export_report)
-        buttons.addWidget(export_button)
-
-        buttons.addStretch()
-
         cancel_button = QPushButton("Cancel")
         cancel_button.clicked.connect(self.cancel_review)
-        buttons.addWidget(cancel_button)
-
         apply_button = QPushButton("Apply")
         apply_button.clicked.connect(self.apply_review)
-        buttons.addWidget(apply_button)
+
+        controls = (
+            select_all_button, select_none_button, export_button,
+            cancel_button, apply_button,
+        )
+        margins = layout.contentsMargins()
+        required_width = (
+            sum(button.minimumSizeHint().width() for button in controls)
+            + 5 * max(6, layout.spacing())
+            + margins.left() + margins.right()
+        )
+        if width < required_width:
+            # Keep every action accessible at the small supported widths.
+            buttons = QGridLayout()
+            for column, button in enumerate(controls[:3]):
+                buttons.addWidget(button, 0, column)
+            buttons.addWidget(cancel_button, 1, 1)
+            buttons.addWidget(apply_button, 1, 2)
+        else:
+            buttons = QHBoxLayout()
+            for button in controls[:3]:
+                buttons.addWidget(button)
+            buttons.addStretch()
+            for button in controls[3:]:
+                buttons.addWidget(button)
 
         layout.addLayout(buttons)
+        scroll.setWidget(content)
+        layout.activate()
+        outer_layout.activate()
+        self._fit_initial_geometry()
+
+    def _fitted_size(self) -> tuple[int, int]:
+        screen = self.screen()
+        if screen is None:
+            return self._requested_width, self._requested_height
+        available = screen.availableGeometry()
+        frame = self.frameGeometry()
+        return _fit_review_dimensions(
+            self._requested_width, self._requested_height,
+            available.width(), available.height(),
+            frame.width() - self.width(), frame.height() - self.height(),
+        )
+
+    def _fit_initial_geometry(self) -> None:
+        self.resize(*self._fitted_size())
+        screen = self.screen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            frame = self.frameGeometry()
+            # move() on a top-level widget uses the frame's coordinates.
+            self.move(
+                available.x() + max(0, (available.width() - frame.width()) // 2),
+                available.y() + max(0, (available.height() - frame.height()) // 2),
+            )
+
+    def _review_index(self, row: int) -> Optional[int]:
+        cell = self.table.item(row, 0)
+        if cell is None:
+            return None
+        index = cell.data(Qt.ItemDataRole.UserRole)
+        if type(index) is not int or not 0 <= index < len(self.items):
+            return None
+        return index
+
+    def _review_selections(self) -> Optional[List[bool]]:
+        choices: Dict[int, bool] = {}
+        for row in range(self.table.rowCount()):
+            index = self._review_index(row)
+            if index is None or index in choices:
+                break
+            choices[index] = (
+                self.table.item(row, 0).checkState() == Qt.CheckState.Checked
+            )
+        else:
+            if len(choices) == len(self.items):
+                return [choices[index] for index in range(len(self.items))]
+
+        # Fail closed: never apply a decision to an unidentified item.
+        QMessageBox.warning(
+            self, "Review selection error",
+            "The Review items could not be matched to their selections. "
+            "No decisions have been applied. Please cancel and review them again.",
+        )
+        return None
 
     def show_context_menu(self, position) -> None:
         clicked_index = self.table.indexAt(position)
@@ -618,29 +752,10 @@ class ReviewDialog(QDialog):
             clicked_index.column(),
         )
 
-        detail_item = self.table.item(
-            clicked_index.row(),
-            4,
-        )
-
-        if detail_item is None:
+        index = self._review_index(clicked_index.row())
+        if index is None:
             return
-
-        key = detail_item.data(
-            Qt.ItemDataRole.UserRole
-        )
-
-        review_item = next(
-            (
-                item
-                for item in self.items
-                if item.key == key
-            ),
-            None,
-        )
-
-        if review_item is None:
-            return
+        review_item = self.items[index]
 
         menu = QMenu(self)
         information_action = menu.addAction(
@@ -659,21 +774,28 @@ class ReviewDialog(QDialog):
                 review_item.detail,
             )
 
-    def select_all_items(self) -> None:
-        for row in range(self.table.rowCount()):
-            cell = self.table.item(row, 0)
+    def _set_all_review_checks(self, state: Qt.CheckState) -> None:
+        sorting_state = _capture_table_sort_state(self.table)
+        self.table.setSortingEnabled(False)
+        try:
+            for row in range(self.table.rowCount()):
+                cell = self.table.item(row, 0)
+                if cell is not None:
+                    cell.setCheckState(state)
+        finally:
+            _restore_table_sort_state(self.table, *sorting_state)
 
-            if cell is not None:
-                cell.setCheckState(Qt.CheckState.Checked)
+    def select_all_items(self) -> None:
+        self._set_all_review_checks(Qt.CheckState.Checked)
 
     def select_no_items(self) -> None:
-        for row in range(self.table.rowCount()):
-            cell = self.table.item(row, 0)
-
-            if cell is not None:
-                cell.setCheckState(Qt.CheckState.Unchecked)
+        self._set_all_review_checks(Qt.CheckState.Unchecked)
 
     def export_report(self) -> None:
+        choices = self._review_selections()
+        if choices is None:
+            return
+
         filename, _selected_filter = QFileDialog.getSaveFileName(
             self,
             "Export Review Report",
@@ -698,11 +820,7 @@ class ReviewDialog(QDialog):
         }
 
         for number, item in enumerate(self.items, start=1):
-            cell = self.table.item(number - 1, 0)
-            allowed = (
-                cell is not None
-                and cell.checkState() == Qt.CheckState.Checked
-            )
+            allowed = choices[number - 1]
 
             section = f"Item_{number:03d}"
             parser[section] = {
@@ -770,12 +888,11 @@ class ReviewDialog(QDialog):
         )
 
     def apply_review(self) -> None:
-        for row, item in enumerate(self.items):
-            cell = self.table.item(row, 0)
-            item.allowed = (
-                cell is not None
-                and cell.checkState() == Qt.CheckState.Checked
-            )
+        choices = self._review_selections()
+        if choices is None:
+            return
+        for item, allowed in zip(self.items, choices):
+            item.allowed = allowed
 
         self.completed = True
         self.on_apply(self.items)
@@ -5503,11 +5620,13 @@ class ApplicationUI:
             self._show_next_review()
             return
 
-        self.review_open = True
-        width = int(self.engine.settings.get("ReviewWindowWidth", "700"))
-        height = int(self.engine.settings.get("ReviewWindowHeight", "450"))
+        width = _review_dimension(self.engine.settings, "ReviewWindowWidth")
+        height = _review_dimension(self.engine.settings, "ReviewWindowHeight")
         self.current_review = ReviewDialog(items, self._apply_review, self._cancel_review, width, height)
+        self.review_open = True
         self.current_review.show()
+        # Native frame measurements can change when the window is shown.
+        self.current_review._fit_initial_geometry()
         self.current_review.raise_()
         self.current_review.activateWindow()
 

@@ -255,3 +255,20 @@ This is a complete rewrite to convert from AutoIT to Python, greatly enhanced, w
 - Refresh task states on entering these tabs, using Refresh or completing Enable Task / Disable Task.
 - Read all task states in one on-demand background query without changing monitoring, policy, fingerprints or INI formats. Unknown or inaccessible states are displayed as Unavailable; non-task items and rules remain blank.
 - Updated application and executable version information to 4.177.
+
+## v4.178
+
+- Added a palette-aware Qt style fallback when explicit Dark or Light cannot be rendered by the native style, including classic Windows styles on Windows 10. System mode restores the original style.
+- Removed the undocumented 600 × 320 Review window size clamp. Apply the configured initial size after constructing the layout, wrap instructions and use a compact two-row button layout when needed.
+- Validate manually edited Review dimensions against the existing Options ranges and use the defaults for non-numeric values.
+- Bind Review checkboxes to stable item identities so sorting cannot change which item is allowed or denied, exported, or inspected. Block Apply and Export if an item cannot be matched.
+- Keep Select All and Select None independent of table sorting.
+- Clarified that Review dimensions do not change the main Settings window and corrected both README asset links to StartupMonitor64.rar.
+- Updated version metadata to 4.178.
+
+## v4.179
+
+- Fit the Review notification to the current screen work area using Qt logical geometry and native window frame measurements, preserving the configured dimensions.
+- Keep Review controls accessible on small/high-DPI displays using an automatically scrolling content layout. Preserve the existing compact button arrangement.
+- No extra background timers, threads, dependencies or changes to monitoring, Review decisions or INI formats.
+- Updated version metadata to 4.179.
