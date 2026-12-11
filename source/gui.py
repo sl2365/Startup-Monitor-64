@@ -536,14 +536,21 @@ class ReviewDialog(QDialog):
         on_cancel: Callable[[List[ReviewItem]], None],
         width: int,
         height: int,
+        *,
+        preview: bool = False,
+        parent: Optional[QWidget] = None,
     ) -> None:
-        super().__init__()
+        super().__init__(parent)
+        self.preview = preview
         self.items = items
         self.on_apply = on_apply
         self.on_cancel = on_cancel
         self.completed = False
 
-        self.setWindowTitle("Startup Monitor - Review")
+        self.setWindowTitle(
+            "Startup Monitor - Review (Test)"
+            if preview else "Startup Monitor - Review"
+        )
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
 
         # Open the notification on the screen the user is working on.
@@ -585,12 +592,13 @@ class ReviewDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Allow", "Name", "Type", "Status", "Path / Command"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setContextMenuPolicy(
-            Qt.ContextMenuPolicy.CustomContextMenu
-        )
-        self.table.customContextMenuRequested.connect(
-            self.show_context_menu
-        )
+        if not preview:
+            self.table.setContextMenuPolicy(
+                Qt.ContextMenuPolicy.CustomContextMenu
+            )
+            self.table.customContextMenuRequested.connect(
+                self.show_context_menu
+            )
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
 
@@ -651,6 +659,7 @@ class ReviewDialog(QDialog):
         select_none_button.clicked.connect(self.select_no_items)
         export_button = QPushButton("Export")
         export_button.clicked.connect(self.export_report)
+        export_button.setEnabled(not preview)
         cancel_button = QPushButton("Cancel")
         cancel_button.clicked.connect(self.cancel_review)
         apply_button = QPushButton("Apply")
@@ -710,6 +719,17 @@ class ReviewDialog(QDialog):
                 available.x() + max(0, (available.width() - frame.width()) // 2),
                 available.y() + max(0, (available.height() - frame.height()) // 2),
             )
+
+    def show_fitted(self) -> None:
+        self.show()
+        # Native frame measurements can change when the window is shown.
+        self._fit_initial_geometry()
+        if self.preview:
+            self.setWindowTitle(
+                f"Startup Monitor - Review (Test: {self.width()} x {self.height()})"
+            )
+        self.raise_()
+        self.activateWindow()
 
     def _review_index(self, row: int) -> Optional[int]:
         cell = self.table.item(row, 0)
@@ -1032,7 +1052,7 @@ class SettingsWindow(QDialog):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setHorizontalSpacing(18)
         layout.setVerticalSpacing(12)
-        layout.setColumnStretch(2, 1)
+        layout.setColumnStretch(3, 1)
 
         self.option_edits: Dict[str, QLineEdit] = {}
         self.option_checks: Dict[str, QCheckBox] = {}
@@ -1068,9 +1088,24 @@ class SettingsWindow(QDialog):
 
             self.option_edits[key] = edit
 
-            layout.addWidget(label, row, 0)
-            layout.addWidget(edit, row, 1)
-            layout.addWidget(description, row, 2)
+            if key in ("ReviewWindowWidth", "ReviewWindowHeight"):
+                layout.addWidget(label, row, 0)
+                if key == "ReviewWindowWidth":
+                    test_button = QPushButton("Test")
+                    test_button.setAutoDefault(False)
+                    test_button.setToolTip(
+                        "Preview the Review window using the current dimensions. "
+                        "No startup items or settings are changed."
+                    )
+                    test_button.clicked.connect(self.test_review_window)
+                    layout.addWidget(
+                        test_button, row, 1, 2, 1,
+                        Qt.AlignmentFlag.AlignVCenter,
+                    )
+            else:
+                layout.addWidget(label, row, 0, 1, 2)
+            layout.addWidget(edit, row, 2)
+            layout.addWidget(description, row, 3)
 
             row += 1
 
@@ -1098,14 +1133,14 @@ class SettingsWindow(QDialog):
 
             self.option_checks[key] = check
 
-            layout.addWidget(label, row, 0)
+            layout.addWidget(label, row, 0, 1, 2)
             layout.addWidget(
                 check,
                 row,
-                1,
+                2,
                 Qt.AlignmentFlag.AlignLeft,
             )
-            layout.addWidget(description, row, 2)
+            layout.addWidget(description, row, 3)
 
             row += 1
 
@@ -1147,11 +1182,11 @@ class SettingsWindow(QDialog):
 
         theme_layout.addStretch()
 
-        layout.addWidget(theme_label, row, 0)
+        layout.addWidget(theme_label, row, 0, 1, 2)
         layout.addWidget(
             theme_widget,
             row,
-            1,
+            2,
             1,
             2,
         )
@@ -1174,19 +1209,66 @@ class SettingsWindow(QDialog):
             row,
             0,
             1,
-            2,
+            3,
             Qt.AlignmentFlag.AlignLeft,
         )
         layout.addWidget(
             reset_description,
             row,
-            2,
+            3,
         )
 
         row += 1
         layout.setRowStretch(row, 1)
 
         tabs.addTab(tab, "Options")
+
+    def test_review_window(self) -> None:
+        dimensions: Dict[str, int] = {}
+        for key, _label, label, _default, minimum, maximum, _description in NUMERIC_OPTIONS:
+            if key not in ("ReviewWindowWidth", "ReviewWindowHeight"):
+                continue
+            edit = self.option_edits[key]
+            try:
+                value = int(edit.text().strip())
+            except ValueError:
+                value = None
+            if (
+                value is None
+                or not edit.hasAcceptableInput()
+                or not minimum <= value <= maximum
+            ):
+                QMessageBox.warning(
+                    self, "Invalid Setting",
+                    f"{label} must be a whole number from {minimum} to {maximum}.",
+                )
+                edit.setFocus()
+                edit.selectAll()
+                return
+            dimensions[key] = value
+
+        # Preview data is deliberately independent of Windows and the engine.
+        # Neither Apply nor Cancel calls a real Review callback.
+        allowed = self.option_checks["DefaultCheckReviewItems"].isChecked()
+        items = [
+            ReviewItem(
+                key=f"preview:{kind}", display_name=name, item_type=kind,
+                detail=detail, status="NEW_ITEM", item_hash="", allowed=allowed,
+            )
+            for kind, name, detail in (
+                ("file", "Example startup file", "Example file path (test only)"),
+                ("reg", "Example Registry value", "Example Registry path (test only)"),
+                ("task", "Example scheduled task", "Example task command (test only)"),
+            )
+        ]
+        dialog = ReviewDialog(
+            items, lambda _items: None, lambda _items: None,
+            dimensions["ReviewWindowWidth"], dimensions["ReviewWindowHeight"],
+            preview=True, parent=self,
+        )
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.show_fitted()
 
     def reset_options_to_defaults(self) -> None:
         for (
@@ -5624,11 +5706,7 @@ class ApplicationUI:
         height = _review_dimension(self.engine.settings, "ReviewWindowHeight")
         self.current_review = ReviewDialog(items, self._apply_review, self._cancel_review, width, height)
         self.review_open = True
-        self.current_review.show()
-        # Native frame measurements can change when the window is shown.
-        self.current_review._fit_initial_geometry()
-        self.current_review.raise_()
-        self.current_review.activateWindow()
+        self.current_review.show_fitted()
 
     def _apply_review(self, items: List[ReviewItem]) -> None:
         handled_keys = {item.key for item in items}

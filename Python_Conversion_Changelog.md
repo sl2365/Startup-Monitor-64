@@ -272,3 +272,10 @@ This is a complete rewrite to convert from AutoIT to Python, greatly enhanced, w
 - Keep Review controls accessible on small/high-DPI displays using an automatically scrolling content layout. Preserve the existing compact button arrangement.
 - No extra background timers, threads, dependencies or changes to monitoring, Review decisions or INI formats.
 - Updated version metadata to 4.179.
+
+## v4.180
+
+- Added a Test button beside Review window width and height to preview the real Review dialog at the unsaved dimensions.
+- Use disposable sample items and no-op decision callbacks; disable export and item inspection in the preview. No Windows startup objects, settings, policies, baselines or monitoring queues are changed.
+- Reuse the normal Review window geometry and display path. No additional background timers, threads or dependencies.
+- Updated version metadata to 4.180.

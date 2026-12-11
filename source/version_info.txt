@@ -1,7 +1,7 @@
 VSVersionInfo(
     ffi=FixedFileInfo(
-        filevers=(4, 179, 0, 0),
-        prodvers=(4, 179, 0, 0),
+        filevers=(4, 180, 0, 0),
+        prodvers=(4, 180, 0, 0),
         mask=0x3F,
         flags=0x0,
         OS=0x40004,
@@ -25,7 +25,7 @@ VSVersionInfo(
                         ),
                         StringStruct(
                             u'FileVersion',
-                            u'4.179',
+                            u'4.180',
                         ),
                         StringStruct(
                             u'InternalName',
@@ -45,7 +45,7 @@ VSVersionInfo(
                         ),
                         StringStruct(
                             u'ProductVersion',
-                            u'4.179',
+                            u'4.180',
                         ),
                     ],
                 ),
