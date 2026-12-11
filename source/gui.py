@@ -117,9 +117,9 @@ NUMERIC_OPTIONS = (
         "Review window height",
         "Review window height",
         "450",
-        200,
+        300,
         900,
-        "Range: 200–900 logical pixels (fits available screen)",
+        "Range: calculated minimum–900 logical pixels (fits five rows)",
     ),
 )
 
@@ -331,6 +331,18 @@ def _fit_review_dimensions(
         min(width, max(1, available_width - max(0, frame_width))),
         min(height, max(1, available_height - max(0, frame_height))),
     )
+
+
+def _round_review_minimum_height(
+    required_height: int,
+    available_height: Optional[int],
+) -> int:
+    # Round up, never down: five complete rows must remain visible.
+    rounded = max(300, ((required_height + 49) // 50) * 50)
+    if available_height is not None:
+        # Do not exceed the work area solely for the sake of rounding.
+        rounded = min(rounded, available_height)
+    return max(required_height, rounded)
 
 
 def item_type_colour(
@@ -564,20 +576,13 @@ class ReviewDialog(QDialog):
         # Create the native window so its actual frame margins are available.
         # This is only done while constructing a Review notification.
         self.winId()
-        width, _height = self._fitted_size()
+        width, _ = self._fitted_size()
 
-        # Keep normal layouts unchanged when they fit. On a small work area
-        # or with large accessibility fonts, scroll the contents rather than
-        # forcing the window beyond the available screen or hiding actions.
+        # Use an ordinary layout on normal screens. Only the table scrolls,
+        # so resizing cannot expose a second scrollbar around the body.
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea(self)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidgetResizable(True)
-        scroll.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored,
-        )
-        outer_layout.addWidget(scroll)
+        outer_layout.setSpacing(0)
         content = QWidget()
         layout = QVBoxLayout(content)
         title = QLabel("New or changed startup items were detected.")
@@ -644,14 +649,18 @@ class ReviewDialog(QDialog):
 
         self.table.resizeColumnsToContents()
         self.table.setSortingEnabled(True)
-        # The default scroll-area size hint can make a 200-pixel dialog
-        # unnecessarily large. Reserve space for the header and a row.
+        # Reserve five complete rows even when fewer items are present.
+        # Include the horizontal scrollbar in advance: its appearance must
+        # not hide part of the fifth row at the minimum window height.
+        self.ensurePolished()
+        self.table.ensurePolished()
         self.table.setMinimumHeight(
             self.table.horizontalHeader().sizeHint().height()
-            + self.table.verticalHeader().defaultSectionSize()
+            + 5 * self.table.verticalHeader().defaultSectionSize()
+            + self.table.horizontalScrollBar().sizeHint().height()
             + 2 * self.table.frameWidth()
         )
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 1)
 
         select_all_button = QPushButton("Select All")
         select_all_button.clicked.connect(self.select_all_items)
@@ -690,11 +699,83 @@ class ReviewDialog(QDialog):
             for button in controls[3:]:
                 buttons.addWidget(button)
 
-        layout.addLayout(buttons)
-        scroll.setWidget(content)
+        # Keep the footer separate from the body, with the original insets.
+        gap = max(0, layout.spacing())
+        layout.setContentsMargins(
+            margins.left(), margins.top(), margins.right(), gap,
+        )
+        buttons.setContentsMargins(
+            margins.left(), 0, margins.right(), margins.bottom(),
+        )
+        content.ensurePolished()
         layout.activate()
+
+        # Measure wrapping at the narrowest permitted width. The minimum
+        # then remains safe even when the user drags a corner to resize.
+        # All measurements are Qt logical pixels, not device pixels.
+        screen = self.screen()
+        available_width = None
+        available_height = None
+        if screen is not None:
+            available = screen.availableGeometry()
+            frame = self.frameGeometry()
+            available_width = max(1, available.width() - max(0, frame.width() - self.width()))
+            available_height = max(1, available.height() - max(0, frame.height() - self.height()))
+
+        minimum_width = max(
+            400 if available_width is None else min(400, available_width),
+            layout.minimumSize().width(),
+            buttons.minimumSize().width(),
+        )
+        inner_width = max(1, minimum_width - margins.left() - margins.right())
+        body_minimum = max(
+            layout.minimumSize().height(),
+            margins.top() + gap + 2 * gap
+            + max(title.minimumSizeHint().height(), title.heightForWidth(inner_width))
+            + max(instructions.minimumSizeHint().height(), instructions.heightForWidth(inner_width))
+            + self.table.minimumHeight(),
+        )
+        content.setMinimumHeight(body_minimum)
+        footer_minimum = buttons.minimumSize().height()
+
+        if available_height is not None and body_minimum + footer_minimum > available_height:
+            # A very short/high-DPI work area may physically be unable to
+            # accommodate five rows. Keep the footer visible in that case
+            # and allow the body to scroll as an accessibility fallback.
+            scroll = QScrollArea(self)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setWidgetResizable(True)
+            scroll.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored,
+            )
+            scroll.setWidget(content)
+            scroll.setMinimumHeight(max(1, available_height - footer_minimum))
+            outer_layout.addWidget(scroll, 1)
+        else:
+            outer_layout.addWidget(content, 1)
+
+        outer_layout.addLayout(buttons)
         outer_layout.activate()
+        self.setMinimumSize(
+            max(minimum_width, outer_layout.minimumSize().width()),
+            _round_review_minimum_height(
+                outer_layout.minimumSize().height(), available_height,
+            ),
+        )
         self._fit_initial_geometry()
+
+    @classmethod
+    def measure_minimum_height(cls, width: int, parent: QWidget) -> int:
+        # Reuse the real layout, including the footer and five-row reserve.
+        # No preview is shown and no monitoring callbacks are connected.
+        probe = cls(
+            [], lambda _items: None, lambda _items: None,
+            width, 450, preview=True, parent=parent,
+        )
+        try:
+            return probe.minimumHeight()
+        finally:
+            probe.deleteLater()
 
     def _fitted_size(self) -> tuple[int, int]:
         screen = self.screen()
@@ -725,8 +806,11 @@ class ReviewDialog(QDialog):
         # Native frame measurements can change when the window is shown.
         self._fit_initial_geometry()
         if self.preview:
+            requested = f"{self._requested_width} x {self._requested_height}"
+            actual = f"{self.width()} x {self.height()}"
+            dimensions = actual if requested == actual else f"{requested} -> {actual}"
             self.setWindowTitle(
-                f"Startup Monitor - Review (Test: {self.width()} x {self.height()})"
+                f"Startup Monitor - Review (Test: {dimensions})"
             )
         self.raise_()
         self.activateWindow()
@@ -1087,6 +1171,8 @@ class SettingsWindow(QDialog):
             description.setWordWrap(True)
 
             self.option_edits[key] = edit
+            if key == "ReviewWindowHeight":
+                self.review_height_description = description
 
             if key in ("ReviewWindowWidth", "ReviewWindowHeight"):
                 layout.addWidget(label, row, 0)
@@ -1222,13 +1308,48 @@ class SettingsWindow(QDialog):
         layout.setRowStretch(row, 1)
 
         tabs.addTab(tab, "Options")
+        self._refresh_review_height_range(adjust_height=True)
+        self.option_edits["ReviewWindowWidth"].editingFinished.connect(
+            lambda: self._refresh_review_height_range(adjust_height=True)
+        )
+
+    def _refresh_review_height_range(self, *, adjust_height: bool = False) -> None:
+        width_edit = self.option_edits["ReviewWindowWidth"]
+        try:
+            width = int(width_edit.text().strip())
+        except ValueError:
+            return
+        if not width_edit.hasAcceptableInput() or not 400 <= width <= 1600:
+            return
+
+        height_edit = self.option_edits["ReviewWindowHeight"]
+        validator = height_edit.validator()
+        minimum = ReviewDialog.measure_minimum_height(width, self)
+        maximum = max(900, minimum)
+        validator.setRange(minimum, maximum)
+        self.review_height_description.setText(
+            f"Range: {minimum}–{maximum} logical pixels (fits available screen)"
+        )
+
+        # Raise older settings to the current minimum in the edit control
+        # only. Nothing is written to Settings.ini until Apply is clicked.
+        if adjust_height:
+            try:
+                height = int(height_edit.text().strip())
+            except ValueError:
+                return
+            if 200 <= height < minimum:
+                height_edit.setText(str(minimum))
 
     def test_review_window(self) -> None:
+        self._refresh_review_height_range()
         dimensions: Dict[str, int] = {}
         for key, _label, label, _default, minimum, maximum, _description in NUMERIC_OPTIONS:
             if key not in ("ReviewWindowWidth", "ReviewWindowHeight"):
                 continue
             edit = self.option_edits[key]
+            minimum = edit.validator().bottom()
+            maximum = edit.validator().top()
             try:
                 value = int(edit.text().strip())
             except ValueError:
@@ -1252,14 +1373,17 @@ class SettingsWindow(QDialog):
         allowed = self.option_checks["DefaultCheckReviewItems"].isChecked()
         items = [
             ReviewItem(
-                key=f"preview:{kind}", display_name=name, item_type=kind,
+                key=f"preview:{index}", display_name=name, item_type=kind,
                 detail=detail, status="NEW_ITEM", item_hash="", allowed=allowed,
             )
-            for kind, name, detail in (
+            for index, (kind, name, detail) in enumerate((
                 ("file", "Example startup file", "Example file path (test only)"),
                 ("reg", "Example Registry value", "Example Registry path (test only)"),
                 ("task", "Example scheduled task", "Example task command (test only)"),
-            )
+                ("file", "Example startup shortcut", "Example shortcut path (test only)"),
+                ("reg", "Example update entry", "Example update value (test only)"),
+                ("task", "Example maintenance task", "Example maintenance command (test only)"),
+            ))
         ]
         dialog = ReviewDialog(
             items, lambda _items: None, lambda _items: None,
@@ -1284,6 +1408,8 @@ class SettingsWindow(QDialog):
 
             if edit is not None:
                 edit.setText(default)
+
+        self._refresh_review_height_range(adjust_height=True)
 
         for (
             key,
@@ -5512,6 +5638,7 @@ class SettingsWindow(QDialog):
         return panel, label
 
     def apply_changes(self) -> None:
+        self._refresh_review_height_range()
         validated_values: Dict[str, int] = {}
 
         for (
@@ -5524,6 +5651,8 @@ class SettingsWindow(QDialog):
             _description_text,
         ) in NUMERIC_OPTIONS:
             edit = self.option_edits[key]
+            minimum = edit.validator().bottom()
+            maximum = edit.validator().top()
             text = edit.text().strip()
 
             if (

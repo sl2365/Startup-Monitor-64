@@ -279,3 +279,32 @@ This is a complete rewrite to convert from AutoIT to Python, greatly enhanced, w
 - Use disposable sample items and no-op decision callbacks; disable export and item inspection in the preview. No Windows startup objects, settings, policies, baselines or monitoring queues are changed.
 - Reuse the normal Review window geometry and display path. No additional background timers, threads or dependencies.
 - Updated version metadata to 4.180.
+
+## v4.181
+
+- Keep all Review action buttons in a permanent footer outside the scrolling content area, including at short window heights.
+- Calculate the minimum Review window size from the current Qt layout, button dimensions and a compact table viewport; retain the configured size when possible.
+- Show requested and actual dimensions in the Test title whenever the window must be fitted or enlarged.
+- No changes to monitoring, Review decisions, theme, INI formats or background processing.
+- Updated version metadata to 4.181.
+
+## v4.182
+
+- Enforce a style-aware minimum Review window height that reserves five complete table rows, the header, potential horizontal scrollbar, instructions and all action buttons.
+- Remove the outer Review body scrollbar on normal screens; retain it only as an accessibility fallback when the available work area cannot accommodate the full minimum.
+- Expand the safe Review Test preview to six uniquely identified fictional items for verifying minimum height and table scrolling.
+- Retain existing stored dimension ranges and automatically enlarge requests below the effective minimum without rewriting settings.
+- No extra timers, threads, dependencies or monitoring changes. Updated version metadata to 4.182.
+
+## v4.183
+
+- Display the calculated five-row minimum Review height in Options instead of advertising the old 200-pixel minimum.
+- Use the measured Review layout for the height validator and the Test/Apply validation messages. Recalculate when Options opens, the width is edited, defaults are reset or Test/Apply is clicked.
+- Raise older undersized values in the Options field without writing settings until Apply. No changes to monitoring, background processing or the Review layout.
+- Updated version metadata to 4.183.
+
+## v4.184
+
+- Round the calculated Review minimum height up to a multiple of 50 logical pixels, normally at least 300, without exceeding the available work area solely for rounding.
+- Use the same minimum in Options, Test/Apply validation and manual Review resizing.
+- Updated version metadata to 4.184. No other functional changes.
