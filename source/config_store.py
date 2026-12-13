@@ -64,6 +64,7 @@ DEFAULT_SETTINGS = {
         "ReviewWindowWidth": "700",
         "ReviewWindowHeight": "450",
         "Theme": "System",
+        "SettingsWindowMaximized": "0",
     },
 }
 
@@ -162,6 +163,12 @@ class ConfigStore:
         result["MonitorTime"] = str(max(1500, min(60000, int(result.get("MonitorTime", "3000")))))
         result["MonitorTimeTasks"] = str(max(10000, min(3600000, int(result.get("MonitorTimeTasks", "60000")))))
         return result
+
+    def load_settings_window_maximized(self) -> bool:
+        parser = self._read(self.paths.settings)
+        return parser.get(
+            "GUI", "SettingsWindowMaximized", fallback="0"
+        ) == "1"
 
     def save_settings(self, settings: Dict[str, str]) -> None:
         parser = self._read(self.paths.settings)

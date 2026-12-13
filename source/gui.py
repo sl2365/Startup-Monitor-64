@@ -1033,7 +1033,9 @@ class SettingsWindow(QDialog):
         self.is_monitoring_paused = is_monitoring_paused
 
         self.setWindowTitle("Startup Monitor - Settings")
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(920, 640)
+        self._saved_maximized = self.store.load_settings_window_maximized()
         self.setAttribute(
             Qt.WidgetAttribute.WA_DeleteOnClose,
             True,
@@ -1129,6 +1131,32 @@ class SettingsWindow(QDialog):
         footer.addWidget(apply_button)
 
         main_layout.addLayout(footer)
+
+    def show_remembered_state(self) -> None:
+        if self._saved_maximized:
+            self.showMaximized()
+        else:
+            self.show()
+
+    def done(self, result: int) -> None:
+        # QDialog routes Accept, Reject (Escape), and normal window
+        # closing through done(). Persist only the window state here.
+        maximized = self.isMaximized()
+        if maximized != self._saved_maximized:
+            try:
+                self.store.save_settings({
+                    "SettingsWindowMaximized": "1" if maximized else "0",
+                })
+            except (OSError, configparser.Error) as exc:
+                QMessageBox.warning(
+                    self,
+                    "Settings Window",
+                    f"Could not save the Settings window state:\n{exc}",
+                )
+            else:
+                self._saved_maximized = maximized
+
+        super().done(result)
 
     def _build_options(self, tabs: QTabWidget) -> None:
         tab = QWidget()
@@ -5920,7 +5948,7 @@ class ApplicationUI:
         self.settings_window.destroyed.connect(
             self._settings_window_destroyed
         )
-        self.settings_window.show()
+        self.settings_window.show_remembered_state()
         self.settings_window.raise_()
         self.settings_window.activateWindow()
 

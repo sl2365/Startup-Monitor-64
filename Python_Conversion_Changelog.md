@@ -308,3 +308,9 @@ This is a complete rewrite to convert from AutoIT to Python, greatly enhanced, w
 - Round the calculated Review minimum height up to a multiple of 50 logical pixels, normally at least 300, without exceeding the available work area solely for rounding.
 - Use the same minimum in Options, Test/Apply validation and manual Review resizing.
 - Updated version metadata to 4.184. No other functional changes.
+
+## v4.185
+
+- Added the native maximise/restore button to the main Settings window.
+- Remember only the maximised state in Settings.ini when closing Settings, independently of Apply. Restore the existing default window size for normal openings; do not save window dimensions or position.
+- No changes to Review sizing, monitoring, background processing or dependencies. Updated version metadata to 4.185.
